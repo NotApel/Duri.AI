@@ -13,6 +13,7 @@ const { createClient } = require("@supabase/supabase-js");
 const supabaseAdmin = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY);
 const cors = require("cors");
 const enabled = process.env.PUSH_ENABLED === "true"; // Betulkan dari env kepada process.env
+const { startAiWorker, stopAiWorker } = require("./aiWorker");
 
 // Shared PostgreSQL configuration supports local DB_* and verified Supabase TLS.
 const pool = require("./db");
@@ -840,12 +841,13 @@ const PORT = Number(process.env.PORT || 3000);
 let server;
 let stopping = false;
 
-async function shutdown() {
+ async function shutdown() {
   if (stopping) return;
   stopping = true;
   const force = setTimeout(() => process.exit(1), 25000);
   force.unref();
   trainingRouter.stopScheduledTask?.();
+  stopAiWorker();                       // <-- TAMBAH SINI
   const closed = new Promise((resolve) =>
     server ? server.close(resolve) : resolve(),
   );
@@ -867,13 +869,15 @@ async function start() {
         "Push delivery requires the full farm schema. Apply it and restart.",
       );
     server = app.listen(PORT, "0.0.0.0", () => {
-      console.log(`Duri.AI Backend running at http://localhost:${PORT}`);
-      if (!(
-        process.env.NODE_ENV === "test" &&
-        process.env.PUSH_WORKER_DISABLED === "true"
-      ))
-        pushWorker.start();
-    });
+  console.log(`Duri.AI Backend running at http://localhost:${PORT}`);
+  if (!(
+  process.env.NODE_ENV === "test" &&
+  process.env.PUSH_WORKER_DISABLED === "true"
+)) {
+  pushWorker.start();
+  startAiWorker();
+}
+});
     for (const signal of ["SIGINT", "SIGTERM"])
       process.once(signal, () => {
         shutdown().catch(() => process.exit(1));
