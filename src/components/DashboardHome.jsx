@@ -4,6 +4,8 @@ import { apiRequest, fetchTraining } from "../services/api";
 import { detectionType } from "../services/detectionData";
 import LiveHarvestChart from "./LiveHarvestChart";
 import { countNodeStates } from "../services/nodeStatus";
+import { normalizeTraining } from "../services/trainingData";
+import { farmDate } from "../services/farmData";
 import NodeStatus from "./NodeStatus";
 
 export default function DashboardHome() {
@@ -19,9 +21,17 @@ export default function DashboardHome() {
           apiRequest(`/${path}`, { signal: controller.signal });
 
         // Optional training statistics must not delay core orchard data.
-        const training = fetchTraining({ signal: controller.signal }).catch(
-          () => null,
-        );
+        // Same conversion as the Training page (currentAccuracy "97.30%" →
+        // accuracy 97.3), plus the last training time.
+        const training = fetchTraining({ signal: controller.signal })
+          .then((raw) => ({
+            ...normalizeTraining(raw),
+            lastRetrained:
+              raw.lastRetrained && Number.isFinite(Date.parse(raw.lastRetrained))
+                ? raw.lastRetrained
+                : null,
+          }))
+          .catch(() => null);
         // Optional daily trend for the chart must not delay core orchard data.
         const daily = read("analytics/daily").catch(() => null);
         const [detections, stats, nodes] = await Promise.all([
@@ -132,6 +142,11 @@ export default function DashboardHome() {
                   ? "Not retrained yet"
                   : `${data.trainingStats.accuracy}%`}
               </dd>
+              {data.trainingStats?.lastRetrained && (
+                <p className="node-count-detail">
+                  Trained {farmDate(data.trainingStats.lastRetrained)}
+                </p>
+              )}
             </div>
           </dl>
           <p className="ui-muted">
