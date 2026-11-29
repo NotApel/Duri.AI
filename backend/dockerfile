@@ -1,5 +1,6 @@
 # 1. Guna image Node.js sebagai asas (untuk backend kau)
-FROM node:20-slim
+# Tukar baris ini
+FROM node:20-bookworm-slim
 
 # 2. Install Python dan dependensi sistem
 RUN apt-get update && apt-get install -y \
@@ -13,6 +14,9 @@ WORKDIR /app
 # 4. Copy file package.json dan install dependensi Node.js
 COPY package*.json ./
 RUN npm install
+
+# Tambah baris ini sebelum RUN pip3 install ...
+RUN pip3 install --upgrade pip
 
 # 5. Copy requirements.txt dan install dependensi Python
 COPY requirements.txt ./
