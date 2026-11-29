@@ -144,12 +144,18 @@ try:
         layer.trainable = False
     model.compile(optimizer=tf.keras.optimizers.Adam(learning_rate=1e-5),
                   loss='binary_crossentropy', metrics=['accuracy'])
-    history = model.fit(
+    model.fit(
         train_ds, validation_data=val_ds, epochs=EPOCHS, callbacks=[early_stop]
     )
-    
-    final_accuracy = history.history['val_accuracy'][-1] * 100
-    print(f"Final Accuracy: {final_accuracy:.2f}%")
+
+    # Re-evaluate the model that will actually be exported. EarlyStopping with
+    # restore_best_weights=True can roll the model back to an earlier epoch,
+    # so the last value in `history` does not necessarily match the deployed
+    # weights. Evaluating here guarantees the reported accuracy is the real,
+    # current performance of the exact model being shipped.
+    _, eval_accuracy = model.evaluate(val_ds, verbose=0)
+    final_accuracy = eval_accuracy * 100
+    print(f"Final Accuracy (deployed model, re-evaluated): {final_accuracy:.2f}%")
     update_db("training", f"Training complete ({final_accuracy:.2f}%). Exporting TFLite...", 85)
 
     converter = tf.lite.TFLiteConverter.from_keras_model(model)

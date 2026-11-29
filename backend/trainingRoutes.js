@@ -23,6 +23,18 @@ function createTrainingRoutes(pool, authenticate) {
         "SELECT count(*)::int AS count FROM training_queue tq JOIN detection_feedback df ON df.feedback_id=tq.feedback_id WHERE df.farmer_id=$1 AND tq.queue_status='PENDING'",
         [req.farmer.id],
       );
+      // Feedback points: feedback this farmer gave on detections the AI was
+      // originally unsure about (verify_required=true, i.e. below the
+      // confidence threshold). This rewards resolving genuinely ambiguous
+      // cases, which is what feeds the self-learning retraining loop, rather
+      // than just counting every feedback submission regardless of value.
+      const points = await pool.query(
+        `SELECT count(*)::int AS count
+           FROM detection_feedback df
+           JOIN detection d ON d.detection_id = df.detection_id
+          WHERE df.farmer_id = $1 AND d.verify_required = TRUE`,
+        [req.farmer.id],
+      );
       
       let cloudStatus = "idle";
       let currentAccuracy = null;
@@ -47,6 +59,7 @@ function createTrainingRoutes(pool, authenticate) {
 
       res.json({
         totalCorrections: corrections.rows[0].count,
+        farmerPoints: points.rows[0].count,
         pendingTraining: pendingCount,
         evaluations: [],
         currentAccuracy: (currentAccuracy !== null && currentAccuracy !== undefined) ? `${Number(currentAccuracy).toFixed(2)}%` : 'Unavailable',

@@ -173,9 +173,13 @@ export default function TrainingHistory() {
           <dt>Current AI Accuracy</dt>
           <dd>
             {stats?.accuracy !== null && stats?.accuracy !== undefined
-              ? `${stats.accuracy}%${stats.accuracyVerified ? "" : " (self-reported)"}`
+              ? `${stats.accuracy}%`
               : "Unavailable"}
           </dd>
+          <p className="ui-muted" style={{ marginTop: "0.25rem" }}>
+            Validation accuracy measured right after the model's most recent
+            retraining run.
+          </p>
         </div>
         <div>
           <dt>Last AI training</dt>

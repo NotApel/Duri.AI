@@ -1,56 +1,15 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { demoDetections } from "../data/demoDetections";
 import { apiRequest, fetchTraining } from "../services/api";
-import HarvestChart from "./HarvestChart";
+import { detectionType } from "../services/detectionData";
 import LiveHarvestChart from "./LiveHarvestChart";
-import { defaultDataSource } from "../services/dataSource";
-
-
-const demoNodes = [
-  {
-    node_id: "SIM-NODE-01",
-    node_name: "SIM-NODE-01",
-    status: "ONLINE",
-    battery_level: 84,
-  },
-  {
-    node_id: "SIM-NODE-02",
-    node_name: "SIM-NODE-02",
-    status: "ONLINE",
-    battery_level: 92,
-  },
-  {
-    node_id: "SIM-NODE-03",
-    node_name: "SIM-NODE-03",
-    status: "OFFLINE",
-    battery_level: 11,
-  },
-];
-const demoData = {
-  detections: demoDetections.map((event) => ({
-    ...event,
-    node_name: event.node,
-  })),
-  stats: {
-    total: demoDetections.length,
-    verified: demoDetections.filter((event) => event.status === "VERIFIED")
-      .length,
-  },
-  nodes: demoNodes,
-};
 
 export default function DashboardHome() {
-  const [mode, setMode] = useState(() =>
-    defaultDataSource() === "backend" ? "live" : "simulation",
-  );
   const [search, setSearch] = useState("");
-  const [liveData, setData] = useState(null);
-  const data = mode === "simulation" ? demoData : liveData;
+  const [data, setData] = useState(null);
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
-    if (mode !== "live") return;
     const controller = new AbortController();
     async function load() {
       try {
@@ -99,11 +58,13 @@ export default function DashboardHome() {
     }
     load();
     return () => controller.abort();
-  }, [attempt, mode]);
+  }, [attempt]);
   const nodes =
     data?.nodes.filter((node) =>
       `${node.node_name}`.toLowerCase().includes(search.toLowerCase()),
     ) || [];
+  const recentCountFor = (nodeName) =>
+    data.detections.filter((event) => event.node_name === nodeName).length;
   return (
     <div className="ui-page dashboard-grid">
       <header className="ui-page-header">
@@ -112,31 +73,7 @@ export default function DashboardHome() {
           Open Orchard Map
         </Link>
       </header>
-      <div className="ui-page-header">
-        <label className="ui-field" htmlFor="dashboard-source">
-          Data source
-          <select
-            id="dashboard-source"
-            value={mode}
-            onChange={(event) => {
-              setMode(event.target.value);
-              setError("");
-              setData(null);
-            }}
-          >
-            <option value="simulation">Simulation · presentation data</option>
-            <option value="live">Backend · database records</option>
-          </select>
-        </label>
-      </div>
-      {mode === "simulation" && (
-        <p className="ui-notice">
-          <strong>Simulation mode.</strong> Events, node status, battery levels,
-          and weekly chart values are sample data for your presentation. No
-          backend is required.
-        </p>
-      )}
-      {mode === "live" && error ? (
+      {error ? (
         <section className="ui-panel">
           <h2>Unable to load orchard data</h2>
           <p className="ui-notice ui-error mb-4" role="alert">
@@ -159,6 +96,7 @@ export default function DashboardHome() {
         </p>
       ) : (
         <>
+          {/* 1. Summary stats */}
           <dl className="ui-summary">
             <div>
               <dt>Total events</dt>
@@ -175,10 +113,8 @@ export default function DashboardHome() {
                 {data.nodes.length}
               </dd>
             </div>
-
-            {/* === NEW ADDITION: 3 New Cards for AI Stats === */}
             <div>
-              <dt>Feedback points · backend calculation</dt>
+              <dt>Feedback points</dt>
               <dd>{data.trainingStats?.farmerPoints ?? "Unavailable"}</dd>
             </div>
             <div>
@@ -189,12 +125,24 @@ export default function DashboardHome() {
               <dt>Evaluated AI accuracy</dt>
               <dd style={{ color: "var(--ui-green)", fontWeight: "bold" }}>
                 {data.trainingStats?.accuracy == null
-                  ? "70% (default)"
+                  ? "Unavailable"
                   : `${data.trainingStats.accuracy}%`}
               </dd>
             </div>
-            {/* === END NEW ADDITION === */}
           </dl>
+          <p className="ui-muted">
+            Feedback points count feedback you gave on detections the AI was
+            originally unsure about (below the confidence threshold). AI
+            accuracy is the model's own validation result, measured right
+            after its most recent retraining run.
+          </p>
+
+          {/* 2. Chart, centered between the summary and the tables */}
+          <div className="dashboard-chart">
+            <LiveHarvestChart data={data.daily} />
+          </div>
+
+          {/* 3. Sensor nodes: name and recent activity only */}
           <div className="ui-page-header">
             <h2>Sensor nodes · your plots</h2>
             <label className="ui-field" htmlFor="node-search">
@@ -214,8 +162,6 @@ export default function DashboardHome() {
               <thead>
                 <tr>
                   <th scope="col">Node</th>
-                  <th scope="col">Status</th>
-                  <th scope="col">Battery</th>
                   <th scope="col">Recent events</th>
                 </tr>
               </thead>
@@ -223,19 +169,7 @@ export default function DashboardHome() {
                 {nodes.map((node) => (
                   <tr key={node.node_id}>
                     <td>{node.node_name}</td>
-                    <td>{node.status || "Unknown"}</td>
-                    <td>
-                      {node.battery_level == null
-                        ? "Unavailable"
-                        : `${node.battery_level}%`}
-                    </td>
-                    <td>
-                      {
-                        data.detections.filter(
-                          (event) => event.node_name === node.node_name,
-                        ).length
-                      }
-                    </td>
+                    <td>{recentCountFor(node.node_name)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -249,66 +183,57 @@ export default function DashboardHome() {
             )}
           </div>
           <p className="ui-muted">
-            {mode === "simulation"
-              ? "Sample readings only. These nodes and events are not connected to real hardware."
-              : "Recent events refer to the latest 20 records returned by the API. Orchard area and harvest weight are unavailable."}
+            Recent events refer to the latest 20 records returned by the API.
           </p>
-          {mode === "live" && (
-            <div className="dashboard-chart">
-              <LiveHarvestChart data={data.daily} />
-            </div>
-          )}
-        </>
-      )}
-      {mode === "simulation" && (
-        <>
+
+          {/* 4. Recent detections */}
           <section className="ui-panel dashboard-recent">
-            <h2>Recent detections · simulation</h2>
+            <h2>Recent Detections</h2>
             <div className="ui-table-wrap">
               <table className="ui-table">
                 <thead>
                   <tr>
-                    <th scope="col">Time (MYT)</th>
+                    <th scope="col">Time</th>
                     <th scope="col">Node</th>
-                    <th scope="col">Detection</th>
+                    <th scope="col">Detection Type</th>
                     <th scope="col">Details</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {demoDetections.map((event) => (
-                    <tr key={event.id}>
+                  {data.detections.slice(0, 5).map((event) => (
+                    <tr key={event.detection_id}>
                       <td>
-                        {new Date(event.time).toLocaleString("en-MY", {
+                        {new Date(event.detection_at).toLocaleString("en-MY", {
                           timeZone: "Asia/Kuala_Lumpur",
                           dateStyle: "medium",
                           timeStyle: "short",
                         })}
                       </td>
-                      <td>{event.node}</td>
+                      <td>{event.node_name}</td>
+                      <td>{detectionType(event)}</td>
                       <td>
-                        {event.prediction ||
-                          (event.status === "FAILED"
-                            ? "Unknown · camera timeout"
-                            : "Awaiting verification")}
-                      </td>
-                      <td>
-                        <Link className="ui-text-link" to="/map">
-                          Open backend detections
+                        <Link
+                          className="ui-text-link"
+                          to={`/map/events/${encodeURIComponent(event.detection_id)}`}
+                        >
+                          View details
                         </Link>
                       </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
+              {!data.detections.length && (
+                <p className="p-6 ui-muted">
+                  No detections are available yet.
+                </p>
+              )}
             </div>
           </section>
-          <div className="dashboard-chart">
-            <HarvestChart />
-          </div>
         </>
       )}
       <Link className="ui-text-link" to="/analytics">
-        View Harvest Logs (simulated events)
+        View Harvest Logs
       </Link>
     </div>
   );
