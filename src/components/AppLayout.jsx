@@ -156,10 +156,6 @@ export default function AppLayout() {
         </button>
       </header>
       <main id="main-content" className="app-main">
-        <p className="ui-notice app-preview">
-          Trial version. Practice data is clearly marked. The sensors and AI
-          are still being tested in the orchard.
-        </p>
         {(!offline.online || offline.showingSaved) && (
           <p className="ui-notice app-offline" role="status">
             <strong>

@@ -7,7 +7,6 @@ import {
   validateFarm,
 } from "../services/farmSimulation";
 import { useFarmList } from "../services/useFarmList";
-import { defaultDataSource } from "../services/dataSource";
 export default function FarmProvider({ farmerId, children }) {
   const key = farmStorageKey(farmerId);
   const [initial] = useState(() => {
@@ -33,16 +32,9 @@ export default function FarmProvider({ farmerId, children }) {
   const [error, setError] = useState(initial.error);
   const blocked = useRef(Boolean(initial.error));
   const [revision, setRevision] = useState(0);
-  const [mode, updateMode] = useState(() => {
-    try {
-      const stored = sessionStorage.getItem(`${key}.mode`);
-      return ["backend", "simulation"].includes(stored)
-        ? stored
-        : defaultDataSource();
-    } catch {
-      return defaultDataSource();
-    }
-  });
+  // Always the farmer's real orchard. Practice mode is no longer offered in
+  // the app (its code is kept for the automated tests).
+  const [mode, updateMode] = useState("backend");
   const [backendPlotId, setBackendPlotId] = useState(() => {
     try {
       return sessionStorage.getItem(`${key}.backend-plot`) || "";
