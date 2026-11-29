@@ -1,15 +1,3 @@
-"""Scores a burst of images with the Duri.AI TFLite model.
-
-Called by the backend (aiInference.js). Reads JSON on stdin:
-    {"images": ["<base64>", ...]}
-and prints one JSON line on stdout:
-    {"prediction": "DURIAN" | "NOT_DURIAN", "confidence": 93.12, "images": 3}
-On failure it prints {"error": "..."} and exits with code 1.
-
-Environment variables (all optional):
-    MODEL_PATH   default: model_updated.tflite next to this script
-    MODEL_URL    public URL of the model, downloaded when MODEL_PATH is missing
-"""
 import base64
 import json
 import os
@@ -33,15 +21,17 @@ MODEL_URL = os.environ.get("MODEL_URL")
 MAX_IMAGES = 5
 
 
-def load_interpreter():
-    if not os.path.exists(MODEL_PATH) and MODEL_URL:
+def load_interpreter(model_path=None):
+    model_path = model_path or MODEL_PATH
+    if model_path == MODEL_PATH and not os.path.exists(MODEL_PATH) and MODEL_URL:
         import urllib.request
 
         urllib.request.urlretrieve(MODEL_URL, MODEL_PATH)
-    if not os.path.exists(MODEL_PATH):
-        raise RuntimeError(f"Model file not found: {MODEL_PATH}")
-    # tflite-runtime 2.14 can't load this model (FULLY_CONNECTED v12),
-    # so use LiteRT (ai-edge-litert) first.
+    if not os.path.exists(model_path):
+        raise RuntimeError(f"Model file not found: {model_path}")
+    # The model uses newer TFLite ops (e.g. FULLY_CONNECTED v12) that the
+    # final tflite-runtime release (2.14) cannot load, so prefer LiteRT
+    # (ai-edge-litert), the maintained successor. Fall back for older setups.
     try:
         from ai_edge_litert.interpreter import Interpreter
     except ImportError:
@@ -51,7 +41,7 @@ def load_interpreter():
             import tensorflow as tf
 
             Interpreter = tf.lite.Interpreter
-    interpreter = Interpreter(model_path=MODEL_PATH)
+    interpreter = Interpreter(model_path=model_path)
     interpreter.allocate_tensors()
     return interpreter
 
@@ -73,7 +63,26 @@ def p_durian(interpreter, data):
     return 1.0 - not_durian
 
 
+def check(model_path):
+    interpreter = load_interpreter(model_path)
+    inp = interpreter.get_input_details()[0]
+    out = interpreter.get_output_details()[0]
+    shape = [int(n) for n in inp["shape"]]
+    if len(shape) != 4 or shape[3] != 3:
+        raise RuntimeError(f"Unexpected model input shape {shape}; expected [1, h, w, 3].")
+    if int(np.prod(out["shape"])) != 1:
+        raise RuntimeError(f"Unexpected model output shape {list(out['shape'])}; expected one value.")
+    interpreter.set_tensor(inp["index"], np.zeros(shape, dtype=np.float32))
+    interpreter.invoke()
+    value = float(interpreter.get_tensor(out["index"])[0][0])
+    if not 0.0 <= value <= 1.0:
+        raise RuntimeError(f"Model output {value} is not a probability.")
+    print(json.dumps({"ok": True}))
+
+
 def main():
+    if len(sys.argv) == 3 and sys.argv[1] == "--check":
+        return check(sys.argv[2])
     payload = json.load(sys.stdin)
     images = [base64.b64decode(item) for item in payload.get("images", [])][:MAX_IMAGES]
     if not images:

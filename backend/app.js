@@ -14,6 +14,7 @@ const supabaseAdmin = createClient(process.env.SUPABASE_URL, process.env.SUPABAS
 const cors = require("cors");
 const enabled = process.env.PUSH_ENABLED === "true"; // Betulkan dari env kepada process.env
 const { startAiWorker, stopAiWorker } = require("./aiWorker");
+const modelSync = require("./modelSync").createModelSync();
 
 // Shared PostgreSQL configuration supports local DB_* and verified Supabase TLS.
 const pool = require("./db");
@@ -847,7 +848,8 @@ let stopping = false;
   const force = setTimeout(() => process.exit(1), 25000);
   force.unref();
   trainingRouter.stopScheduledTask?.();
-  stopAiWorker();                       // <-- TAMBAH SINI
+  stopAiWorker();
+  const modelSync = require("./modelSync").createModelSync();                     // <-- TAMBAH SINI
   const closed = new Promise((resolve) =>
     server ? server.close(resolve) : resolve(),
   );
@@ -875,7 +877,8 @@ async function start() {
   process.env.PUSH_WORKER_DISABLED === "true"
 )) {
   pushWorker.start();
-  startAiWorker();
+  modelSync.start();
+startAiWorker();
 }
 });
     for (const signal of ["SIGINT", "SIGTERM"])

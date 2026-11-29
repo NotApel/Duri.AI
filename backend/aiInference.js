@@ -63,4 +63,4 @@ function runInference(buffers, { script = SCRIPT } = {}) {
   });
 }
 
-module.exports = { runInference };
+module.exports = { runInference, PYTHON, SCRIPT };
