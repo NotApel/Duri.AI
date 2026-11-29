@@ -114,27 +114,22 @@ export default function DashboardHome() {
               </dd>
             </div>
             <div>
-              <dt>Feedback points</dt>
-              <dd>{data.trainingStats?.farmerPoints ?? "Unavailable"}</dd>
-            </div>
-            <div>
               <dt>Feedback records</dt>
               <dd>{data.trainingStats?.totalCorrections ?? "Unavailable"}</dd>
             </div>
             <div>
-              <dt>Evaluated AI accuracy</dt>
+              <dt>AI accuracy · last retrain</dt>
               <dd style={{ color: "var(--ui-green)", fontWeight: "bold" }}>
                 {data.trainingStats?.accuracy == null
-                  ? "Unavailable"
+                  ? "Not retrained yet"
                   : `${data.trainingStats.accuracy}%`}
               </dd>
             </div>
           </dl>
           <p className="ui-muted">
-            Feedback points count feedback you gave on detections the AI was
-            originally unsure about (below the confidence threshold). AI
-            accuracy is the model's own validation result, measured right
-            after its most recent retraining run.
+            AI accuracy is how often the model was right on a held-back set of
+            your labelled photos, measured right after its most recent
+            retraining run. It is not checked against new field events.
           </p>
 
           {/* 2. Chart, centered between the summary and the tables */}
