@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useFarm } from "../services/FarmContext";
 import { useFarmList } from "../services/useFarmList";
-import { markBackendRead } from "../services/farmApi";
+import { markBackendRead, deleteBackendRecord } from "../services/farmApi";
 import { farmDate } from "../services/farmData";
 import { FarmListState } from "./FarmControls";
 import RealtimeNotification from "../RealtimeNotification";
@@ -22,6 +22,7 @@ export default function Notifications() {
   const [filter, setFilter] = useState("all");
   const [selectedId, setSelectedId] = useState("");
   const [saving, setSaving] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const pending = useRef(false);
@@ -55,6 +56,34 @@ export default function Notifications() {
     } finally {
       pending.current = false;
       setSaving(false);
+    }
+  }
+  async function removeNotification() {
+    if (!selected || pending.current) return;
+    if (!window.confirm(`Delete “${selected.title}”? This cannot be undone.`))
+      return;
+    setError("");
+    setMessage("");
+    if (mode === "simulation") {
+      if (dispatch({ type: "deleteNotification", id: selected.notification_id })) {
+        setSelectedId("");
+        setMessage("Simulated notification deleted.");
+      }
+      return;
+    }
+    if (!online || backend.loading || backend.error) return;
+    pending.current = true;
+    setDeleting(true);
+    try {
+      await deleteBackendRecord("notifications", selected.notification_id);
+      setSelectedId("");
+      setMessage("Notification deleted.");
+      backend.refresh();
+    } catch (error) {
+      setError(error.message);
+    } finally {
+      pending.current = false;
+      setDeleting(false);
     }
   }
   return (
@@ -200,6 +229,17 @@ export default function Notifications() {
                   : selected.is_read
                     ? "Already read"
                     : "Mark as read"}
+              </button>
+              <button
+                className="ui-button"
+                disabled={
+                  deleting ||
+                  (mode === "backend" &&
+                    (!online || backend.loading || Boolean(backend.error)))
+                }
+                onClick={removeNotification}
+              >
+                {deleting ? "Deleting…" : "Delete"}
               </button>
               <button className="ui-button" onClick={() => setSelectedId("")}>
                 Close notification

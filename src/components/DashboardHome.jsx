@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { demoDetections } from "../data/demoDetections";
 import { apiRequest, fetchTraining } from "../services/api";
 import HarvestChart from "./HarvestChart";
+import LiveHarvestChart from "./LiveHarvestChart";
 import { defaultDataSource } from "../services/dataSource";
 
 
@@ -60,6 +61,8 @@ export default function DashboardHome() {
         const training = fetchTraining({ signal: controller.signal }).catch(
           () => null,
         );
+        // Optional daily trend for the chart must not delay core orchard data.
+        const daily = read("analytics/daily").catch(() => null);
         const [detections, stats, nodes] = await Promise.all([
           read("detections"),
           read("analytics/stats"),
@@ -74,11 +77,17 @@ export default function DashboardHome() {
           throw new Error("Unexpected response");
 
         if (controller.signal.aborted) return;
-        setData({ detections, stats, nodes, trainingStats: null });
+        setData({ detections, stats, nodes, trainingStats: null, daily: null });
         training.then((trainingStats) => {
           if (!controller.signal.aborted)
             setData((current) =>
               current ? { ...current, trainingStats } : current,
+            );
+        });
+        daily.then((dailyCounts) => {
+          if (!controller.signal.aborted)
+            setData((current) =>
+              current ? { ...current, daily: dailyCounts } : current,
             );
         });
       } catch (err) {
@@ -244,6 +253,11 @@ export default function DashboardHome() {
               ? "Sample readings only. These nodes and events are not connected to real hardware."
               : "Recent events refer to the latest 20 records returned by the API. Orchard area and harvest weight are unavailable."}
           </p>
+          {mode === "live" && (
+            <div className="dashboard-chart">
+              <LiveHarvestChart data={data.daily} />
+            </div>
+          )}
         </>
       )}
       {mode === "simulation" && (

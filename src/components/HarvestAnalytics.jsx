@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { fetchDetectionPage } from "../services/detectionApi";
+import { deleteBackendRecord } from "../services/farmApi";
 import { csvCell, detectionType } from "../services/detectionData";
 import "./Detections.css";
 
@@ -26,6 +27,7 @@ export default function HarvestAnalytics() {
   const [error, setError] = useState("");
   const [cursors, setCursors] = useState([null]);
   const [attempt, setAttempt] = useState(0);
+  const [deletingId, setDeletingId] = useState("");
   const [result, setResult] = useState({
     events: [],
     nextCursor: null,
@@ -123,6 +125,25 @@ export default function HarvestAnalytics() {
       setExporting(false);
     }
   }
+  async function deleteLog(event) {
+    if (deletingId) return;
+    if (
+      !window.confirm(
+        `Permanently delete this detection log (${eventDate(event.time)} ${eventTime(event.time)}, ${event.node})? Its images and farmer feedback will also be deleted. This cannot be undone.`,
+      )
+    )
+      return;
+    setError("");
+    setDeletingId(event.id);
+    try {
+      await deleteBackendRecord("detections", event.id);
+      refresh();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setDeletingId("");
+    }
+  }
   return (
     <section className="detections ui-page">
       <header>
@@ -204,11 +225,13 @@ export default function HarvestAnalytics() {
           </caption>
           <thead>
             <tr>
-              {["Date", "Time (MYT)", "Detection type", "Node"].map((title) => (
-                <th scope="col" key={title}>
-                  {title}
-                </th>
-              ))}
+              {["Date", "Time (MYT)", "Detection type", "Node", "Actions"].map(
+                (title) => (
+                  <th scope="col" key={title}>
+                    {title}
+                  </th>
+                ),
+              )}
             </tr>
           </thead>
           <tbody>
@@ -229,6 +252,15 @@ export default function HarvestAnalytics() {
                     )}
                   </td>
                 ))}
+                <td>
+                  <button
+                    className="ui-button"
+                    disabled={Boolean(deletingId)}
+                    onClick={() => deleteLog(event)}
+                  >
+                    {deletingId === event.id ? "Deleting…" : "Delete"}
+                  </button>
+                </td>
               </tr>
             ))}
           </tbody>

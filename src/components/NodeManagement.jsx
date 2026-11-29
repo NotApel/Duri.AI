@@ -2,7 +2,6 @@ import { useRef, useState } from "react";
 import { useFarm } from "../services/FarmContext";
 import { useFarmList } from "../services/useFarmList";
 import { saveBackendNode, deleteBackendRecord } from "../services/farmApi";
-import { farmDate } from "../services/farmData";
 import { FarmPlotPicker, FarmListState } from "./FarmControls";
 export default function NodeManagement() {
   const {
@@ -37,8 +36,8 @@ export default function NodeManagement() {
   function edit(node) {
     setDraft(
       node
-        ? { ...node, firmware_version: node.firmware_version || "" }
-        : { node_name: "", firmware_version: "", plot_id: selectedPlotId },
+        ? { ...node }
+        : { node_name: "", plot_id: selectedPlotId },
     );
     setError("");
     setMessage("");
@@ -123,9 +122,7 @@ export default function NodeManagement() {
       if (remove) setSelectedId("");
       backend.refresh();
       setMessage(
-        remove
-          ? "Node deleted by the backend."
-          : "Node availability updated. Connectivity still depends on device heartbeats.",
+        remove ? "Node deleted by the backend." : "Node availability updated.",
       );
     } catch (error) {
       setError(error.message);
@@ -134,20 +131,17 @@ export default function NodeManagement() {
       setSaving(false);
     }
   }
-  function simulate(type, status) {
+  function simulate(type) {
     const saved = dispatch({
       type,
       id: selected.node_id,
-      status,
       now: new Date().toISOString(),
       eventId: `SIM-EVENT-${crypto.randomUUID()}`,
       notificationId: `SIM-NOTICE-${crypto.randomUUID()}`,
     });
     if (saved)
       setMessage(
-        type === "candidate"
-          ? "Simulated candidate and unread notification created. No harvest has been confirmed."
-          : `Simulated connection set to ${status}. No device was contacted.`,
+        "Simulated candidate and unread notification created. No harvest has been confirmed.",
       );
   }
   return (
@@ -214,13 +208,7 @@ export default function NodeManagement() {
             </caption>
             <thead>
               <tr>
-                {[
-                  "Node",
-                  "Connection",
-                  "Battery",
-                  "Firmware",
-                  "Last heartbeat · MYT",
-                ].map((text) => (
+                {["Node", "Battery"].map((text) => (
                   <th scope="col" key={text}>
                     {text}
                   </th>
@@ -245,20 +233,9 @@ export default function NodeManagement() {
                     </button>
                   </td>
                   <td>
-                    {node.is_active === false ? "Disabled" : node.status}
-                    {mode === "simulation" ? " · simulated" : ""}
-                  </td>
-                  <td>
-                    {node.battery_level === null
+                    {node.battery_level == null
                       ? "Unavailable"
                       : `${node.battery_level}%`}
-                  </td>
-                  <td>{node.firmware_version || "Unavailable"}</td>
-                  <td>
-                    {farmDate(node.last_ping_at)}
-                    {mode === "simulation" && node.last_ping_at
-                      ? " · simulated"
-                      : ""}
                   </td>
                 </tr>
               ))}
@@ -309,21 +286,9 @@ export default function NodeManagement() {
                 }
               />
             </label>
-            <label className="ui-field" htmlFor="node-firmware">
-              Firmware version (optional)
-              <input
-                id="node-firmware"
-                maxLength={20}
-                value={draft.firmware_version}
-                onChange={(e) =>
-                  setDraft({ ...draft, firmware_version: e.target.value })
-                }
-              />
-            </label>
             <p className="ui-muted">
-              Registration records configuration only. New simulation nodes
-              start OFFLINE with battery and heartbeat unavailable. Nodes with
-              sensor or event history cannot be reassigned.
+              Registration records configuration only. Nodes with sensor or
+              event history cannot be reassigned.
             </p>
             <div className="ui-actions">
               <button
@@ -359,19 +324,8 @@ export default function NodeManagement() {
                 </dd>
               </div>
               <div>
-                <dt>
-                  Connection
-                  {mode === "simulation"
-                    ? " · simulated"
-                    : " · backend reported"}
-                </dt>
-                <dd>
-                  {selected.is_active === false ? "Disabled" : selected.status}
-                </dd>
-              </div>
-              <div>
-                <dt>Last heartbeat · MYT</dt>
-                <dd>{farmDate(selected.last_ping_at)}</dd>
+                <dt>Availability</dt>
+                <dd>{selected.is_active === false ? "Disabled" : "Enabled"}</dd>
               </div>
             </dl>
             <div className="ui-actions">
@@ -397,28 +351,13 @@ export default function NodeManagement() {
                 Delete node
               </button>
               {mode === "simulation" && (
-                <>
-                  <button
-                    className="ui-button"
-                    disabled={selected.is_active === false}
-                    onClick={() =>
-                      simulate(
-                        "connection",
-                        selected.status === "ONLINE" ? "OFFLINE" : "ONLINE",
-                      )
-                    }
-                  >
-                    Simulate{" "}
-                    {selected.status === "ONLINE" ? "offline" : "online"}
-                  </button>
-                  <button
-                    className="ui-button"
-                    disabled={selected.is_active === false}
-                    onClick={() => simulate("candidate")}
-                  >
-                    Simulate candidate event
-                  </button>
-                </>
+                <button
+                  className="ui-button"
+                  disabled={selected.is_active === false}
+                  onClick={() => simulate("candidate")}
+                >
+                  Simulate candidate event
+                </button>
               )}
               <button className="ui-button" onClick={() => setSelectedId("")}>
                 Close details
@@ -426,8 +365,8 @@ export default function NodeManagement() {
             </div>
             {mode === "backend" && (
               <p className="ui-muted">
-                Connection and battery are read-only device reports. Editing
-                configuration does not change a device’s measured status.
+                Battery is a read-only device report. Editing configuration
+                does not change a device’s measured status.
               </p>
             )}
           </section>

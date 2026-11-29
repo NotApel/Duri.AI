@@ -266,6 +266,79 @@ app.patch("/api/notifications/:notificationId/read", auth, async (req, res) => {
   }
 });
 
+// Delete a notification. Related push_delivery jobs are removed first since
+// they reference the notification; the underlying detection is untouched.
+app.delete("/api/notifications/:notificationId", auth, async (req, res) => {
+  let client;
+  try {
+    const { notificationId } = req.params;
+    client = await pool.connect();
+    await client.query("BEGIN");
+    const owned = await client.query(
+      "SELECT 1 FROM notification WHERE notification_id=$1 AND farmer_id=$2 FOR UPDATE",
+      [notificationId, req.farmer.id],
+    );
+    if (!owned.rows.length) {
+      await client.query("ROLLBACK");
+      return res.status(404).json({ error: "Notification not found." });
+    }
+    await client.query(
+      "DELETE FROM push_delivery WHERE notification_id=$1",
+      [notificationId],
+    );
+    await client.query(
+      "DELETE FROM notification WHERE notification_id=$1 AND farmer_id=$2",
+      [notificationId, req.farmer.id],
+    );
+    await client.query("COMMIT");
+    res.json({ message: "Notification deleted." });
+  } catch (error) {
+    if (client) await client.query("ROLLBACK").catch(() => {});
+    console.error("Delete notification error:", error.code || error.message);
+    res.status(500).json({ error: "Failed to delete notification." });
+  } finally {
+    client?.release();
+  }
+});
+
+// Permanently delete a detection log. The database cascades this to its
+// images, feedback, notification and gateway_event rows (confirmed via
+// pg_constraint: detection_image, detection_feedback, notification and
+// gateway_event are all ON DELETE CASCADE from detection). This destroys
+// the farmer-feedback history tied to that event, which the AI training
+// pipeline uses, so this cannot be undone and should be used sparingly.
+// Storage files in Supabase Storage (detection_image.storage_path) are not
+// removed by this; only the database rows are deleted.
+app.delete("/api/detections/:detectionId", auth, async (req, res) => {
+  try {
+    const detectionId = Number(req.params.detectionId);
+    if (!Number.isSafeInteger(detectionId))
+      return res.status(400).json({ error: "Invalid detection ID." });
+    const result = await pool.query(
+      `DELETE FROM detection d
+       USING sensor_reading sr, sensor_node sn, farm_plot fp
+       WHERE d.reading_id = sr.reading_id
+         AND sr.node_id = sn.node_id
+         AND sn.plot_id = fp.plot_id
+         AND d.detection_id = $1
+         AND fp.farmer_id = $2
+       RETURNING d.detection_id`,
+      [detectionId, req.farmer.id],
+    );
+    if (!result.rows.length)
+      return res.status(404).json({ error: "Detection not found." });
+    res.json({ message: "Detection deleted." });
+  } catch (error) {
+    if (error.code === "23503")
+      return res.status(409).json({
+        error:
+          "This detection has related records that cannot be removed automatically. Please try again or contact support.",
+      });
+    console.error("Delete detection error:", error.code || error.message);
+    res.status(500).json({ error: "Failed to delete detection." });
+  }
+});
+
 // 10. analytics endpoint
 // dpt analytics stat
 app.get("/api/analytics/stats", auth, async (req, res) => {
@@ -283,6 +356,42 @@ app.get("/api/analytics/stats", auth, async (req, res) => {
     res.json(result.rows[0]);
   } catch {
     res.status(500).json({ error: "Failed to fetch stats." });
+  }
+});
+
+// Daily detection counts for the last 7 days (Malaysia time), including days
+// with zero detections, for the dashboard's harvest trend chart.
+app.get("/api/analytics/daily", auth, async (req, res) => {
+  try {
+    const result = await pool.query(
+      `WITH days AS (
+         SELECT generate_series(
+           (NOW() AT TIME ZONE 'Asia/Kuala_Lumpur')::date - INTERVAL '6 days',
+           (NOW() AT TIME ZONE 'Asia/Kuala_Lumpur')::date,
+           INTERVAL '1 day'
+         )::date AS day
+       ),
+       counts AS (
+         SELECT (d.detection_at AT TIME ZONE 'Asia/Kuala_Lumpur')::date AS day,
+                count(*)::int AS total
+         FROM detection d
+         JOIN sensor_reading sr ON sr.reading_id = d.reading_id
+         JOIN sensor_node sn ON sn.node_id = sr.node_id
+         JOIN farm_plot fp ON fp.plot_id = sn.plot_id
+         WHERE fp.farmer_id = $1
+           AND d.detection_at >= NOW() - INTERVAL '7 days'
+         GROUP BY 1
+       )
+       SELECT to_char(days.day, 'YYYY-MM-DD') AS date,
+              to_char(days.day, 'Dy') AS label,
+              COALESCE(counts.total, 0)::int AS total
+       FROM days LEFT JOIN counts ON counts.day = days.day
+       ORDER BY days.day ASC`,
+      [req.farmer.id],
+    );
+    res.json(result.rows);
+  } catch {
+    res.status(500).json({ error: "Failed to fetch daily detection counts." });
   }
 });
 
