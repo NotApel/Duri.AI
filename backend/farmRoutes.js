@@ -22,12 +22,33 @@ function createFarmRoutes(pool, authenticate, deviceAuth) {
   const configured = Number(process.env.NODE_OFFLINE_AFTER_SECONDS || 300);
   const offlineAfter =
     Number.isFinite(configured) && configured > 0 ? configured : 300;
+  // How long a node may stay silent before the farmer is asked to check it.
+  // The bridge sends no heartbeat, only events, so a node is judged by the
+  // last data it sent (event or heartbeat). Configurable per deployment.
+  const quietHours = Number(process.env.NODE_QUIET_AFTER_HOURS || 24);
+  const quietAfterMs =
+    (Number.isFinite(quietHours) && quietHours > 0 ? quietHours : 24) * 3600000;
+  function connection(row) {
+    const times = [row.last_ping_at, row.last_reading_at]
+      .filter(Boolean)
+      .map((value) => new Date(value).getTime())
+      .filter(Number.isFinite);
+    const lastHeard = times.length ? new Date(Math.max(...times)) : null;
+    if (!row.is_active) return { connection: "DISABLED", last_heard_at: lastHeard };
+    if (!lastHeard) return { connection: "SETUP", last_heard_at: null };
+    return {
+      connection:
+        Date.now() - lastHeard.getTime() <= quietAfterMs ? "ACTIVE" : "QUIET",
+      last_heard_at: lastHeard,
+    };
+  }
   function report(row) {
     const age = row.last_ping_at
       ? Date.now() - new Date(row.last_ping_at).getTime()
       : Infinity;
     return {
       ...row,
+      ...connection(row),
       status:
         row.is_active &&
         row.status === "ONLINE" &&
@@ -127,7 +148,8 @@ function createFarmRoutes(pool, authenticate, deviceAuth) {
       res.json(
         (
           await pool.query(
-            "SELECT * FROM sensor_node WHERE plot_id=$1 ORDER BY node_name,node_id",
+            `SELECT sn.*,(SELECT MAX(sr.recorded_at) FROM sensor_reading sr WHERE sr.node_id=sn.node_id) AS last_reading_at
+             FROM sensor_node sn WHERE sn.plot_id=$1 ORDER BY sn.node_name,sn.node_id`,
             [req.params.plotId],
           )
         ).rows.map(report),
@@ -139,7 +161,8 @@ function createFarmRoutes(pool, authenticate, deviceAuth) {
     authenticate,
     route(async (req, res) => {
       const result = await pool.query(
-        "SELECT sn.*,fp.plot_name FROM sensor_node sn JOIN farm_plot fp ON fp.plot_id=sn.plot_id WHERE fp.farmer_id=$1 ORDER BY sn.node_name,sn.node_id",
+        `SELECT sn.*,fp.plot_name,(SELECT MAX(sr.recorded_at) FROM sensor_reading sr WHERE sr.node_id=sn.node_id) AS last_reading_at
+         FROM sensor_node sn JOIN farm_plot fp ON fp.plot_id=sn.plot_id WHERE fp.farmer_id=$1 ORDER BY sn.node_name,sn.node_id`,
         [req.farmer.id],
       );
       res.json(result.rows.map(report));

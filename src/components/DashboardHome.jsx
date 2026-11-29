@@ -3,6 +3,8 @@ import { Link } from "react-router-dom";
 import { apiRequest, fetchTraining } from "../services/api";
 import { detectionType } from "../services/detectionData";
 import LiveHarvestChart from "./LiveHarvestChart";
+import { countNodeStates } from "../services/nodeStatus";
+import NodeStatus from "./NodeStatus";
 
 export default function DashboardHome() {
   const [search, setSearch] = useState("");
@@ -63,6 +65,7 @@ export default function DashboardHome() {
     data?.nodes.filter((node) =>
       `${node.node_name}`.toLowerCase().includes(search.toLowerCase()),
     ) || [];
+  const sensorCounts = countNodeStates(data?.nodes || []);
   const recentCountFor = (nodeName) =>
     data.detections.filter((event) => event.node_name === nodeName).length;
   return (
@@ -107,11 +110,16 @@ export default function DashboardHome() {
               <dd>{data.stats.verified ?? "Unavailable"}</dd>
             </div>
             <div>
-              <dt>Online nodes · your plots</dt>
+              <dt>Sensors working</dt>
               <dd>
-                {data.nodes.filter((node) => node.status === "ONLINE").length} /{" "}
-                {data.nodes.length}
+                {sensorCounts.ACTIVE} / {data.nodes.length}
               </dd>
+              <p className="node-count-detail">
+                {sensorCounts.QUIET > 0 && `${sensorCounts.QUIET} to check · `}
+                {sensorCounts.SETUP > 0 &&
+                  `${sensorCounts.SETUP} waiting for setup · `}
+                Working = sent data in the last 24 hours
+              </p>
             </div>
             <div>
               <dt>Feedback records</dt>
@@ -157,6 +165,7 @@ export default function DashboardHome() {
               <thead>
                 <tr>
                   <th scope="col">Node</th>
+                  <th scope="col">Status</th>
                   <th scope="col">Recent events</th>
                 </tr>
               </thead>
@@ -164,6 +173,9 @@ export default function DashboardHome() {
                 {nodes.map((node) => (
                   <tr key={node.node_id}>
                     <td>{node.node_name}</td>
+                    <td>
+                      <NodeStatus node={node} />
+                    </td>
                     <td>{recentCountFor(node.node_name)}</td>
                   </tr>
                 ))}

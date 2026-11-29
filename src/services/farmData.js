@@ -110,6 +110,14 @@ export function normalizeNodes(rows, plotId) {
         ? row.status
         : "UNKNOWN",
       battery_level: measurement(row.battery_level, 100),
+      connection: ["ACTIVE", "QUIET", "SETUP", "DISABLED"].includes(row.connection)
+        ? row.connection
+        : null,
+      last_heard_at:
+        typeof row.last_heard_at === "string" &&
+        Number.isFinite(Date.parse(row.last_heard_at))
+          ? row.last_heard_at
+          : null,
       last_ping_at:
         typeof row.last_ping_at === "string" &&
         Number.isFinite(Date.parse(row.last_ping_at))

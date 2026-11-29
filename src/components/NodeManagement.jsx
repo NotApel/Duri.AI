@@ -4,6 +4,7 @@ import { useFarmList } from "../services/useFarmList";
 import { saveBackendNode, deleteBackendRecord } from "../services/farmApi";
 import { FarmPlotPicker, FarmListState } from "./FarmControls";
 import NodeLocationPicker from "./NodeLocationPicker";
+import NodeStatus from "./NodeStatus";
 import { nodeLocation } from "../services/nodeLocation";
 import { farmDate } from "../services/farmData";
 export default function NodeManagement() {
@@ -211,7 +212,7 @@ export default function NodeManagement() {
             </caption>
             <thead>
               <tr>
-                {["Node", "Location"].map((text) => (
+                {["Node", "Status", "Location"].map((text) => (
                   <th scope="col" key={text}>
                     {text}
                   </th>
@@ -234,6 +235,9 @@ export default function NodeManagement() {
                     >
                       {node.node_name}
                     </button>
+                  </td>
+                  <td>
+                    <NodeStatus node={node} />
                   </td>
                   <td>
                     {nodeLocation(node.latitude, node.longitude)
@@ -343,8 +347,23 @@ export default function NodeManagement() {
                 </dd>
               </div>
               <div>
-                <dt>Availability</dt>
-                <dd>{selected.is_active === false ? "Disabled" : "Enabled"}</dd>
+                <dt>Status</dt>
+                <dd>
+                  <NodeStatus node={selected} />
+                  {selected.connection === "SETUP" && (
+                    <span className="node-state-help">
+                      Turn on the sensor and let it send one event. It will
+                      show as Working after its first data arrives.
+                    </span>
+                  )}
+                  {selected.connection === "QUIET" && (
+                    <span className="node-state-help">
+                      No data for over a day. Check the sensor’s power and
+                      signal. (A quiet day with no falling fruit can also cause
+                      this.)
+                    </span>
+                  )}
+                </dd>
               </div>
               <div>
                 <dt>Location</dt>
