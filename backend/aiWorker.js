@@ -2,6 +2,8 @@ const { runInference } = require("./aiInference");
 const { classify } = require("./detectionPolicy");
 const pool = require("./db");
 
+let running = false; // true while a tick is still working
+
 async function tick() {
   if (running) return; // previous tick still working, skip this one
   running = true;
@@ -15,7 +17,7 @@ async function tick() {
         ORDER BY detection_at ASC
         LIMIT 5`,
     );
-    
+
     if (rows.length === 0) return; // Kalau takde, diam je
 
     console.log(`[aiWorker] Found ${rows.length} processing detection(s).`);
@@ -30,7 +32,7 @@ async function tick() {
             ORDER BY sequence_number ASC`,
           [detection_id],
         );
-        
+
         if (!imgs.length) {
           // Tiada gambar → tak boleh proses, biar farmer review manual
           await pool.query(
@@ -79,7 +81,7 @@ async function tick() {
           .catch(() => {});
       }
     }
-    } catch (err) {
+  } catch (err) {
     // Safety net: kalau query database utama gagal, log je jangan biar server mati
     console.error("[aiWorker] Critical DB error in tick:", err.message);
   } finally {
