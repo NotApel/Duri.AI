@@ -234,6 +234,23 @@ function createPushWorker(
     if (!config.enabled || running || stopping) return;
     running = true;
     try {
+      // Notifications written straight into the database (by the Duri bridge
+      // or a database trigger) never went through enqueueNotification, so they
+      // had no push job. Queue a job for every device that subscribed before
+      // the notification was created. UNIQUE(notification_id,subscription_id)
+      // means an alert is never sent to the same device twice.
+      await pool.query(
+        `INSERT INTO push_delivery(delivery_id,notification_id,subscription_id)
+         SELECT gen_random_uuid(),n.notification_id,s.subscription_id
+           FROM notification n
+           JOIN push_subscription s ON s.farmer_id=n.farmer_id
+           JOIN farmer_session fs ON fs.token_hash=s.session_token_hash AND fs.farmer_id=s.farmer_id
+          WHERE fs.expires_at>NOW()
+            AND n.is_read=FALSE
+            AND n.created_at>NOW()-INTERVAL '15 minutes'
+            AND s.created_at<=n.created_at
+         ON CONFLICT(notification_id,subscription_id) DO NOTHING`,
+      );
       await pool.query(
         "UPDATE push_delivery SET status='FAILED',last_error='EXPIRED',lease_id=NULL,locked_until=NULL WHERE status IN ('PENDING','PROCESSING') AND expires_at<=NOW()",
       );
@@ -283,7 +300,7 @@ function createPushWorker(
     }
     const notification = (
       await pool.query(
-        "SELECT title,created_at FROM notification WHERE notification_id=$1",
+        "SELECT title,message_noti,created_at FROM notification WHERE notification_id=$1",
         [job.notification_id],
       )
     ).rows[0];
@@ -295,7 +312,11 @@ function createPushWorker(
         },
         JSON.stringify({
           title: notification.title,
-          body: "Open Duri.AI to review the harvest event.",
+          body:
+            typeof notification.message_noti === "string" &&
+            notification.message_noti.trim()
+              ? notification.message_noti.trim().slice(0, 180)
+              : "Open Duri.AI to review the harvest event.",
           farmer_id: String(current.farmer_id),
           tag: `harvest-${current.detection_id}`,
           url: `/map/events/${current.detection_id}`,

@@ -117,7 +117,10 @@ self.addEventListener("push", (event) =>
           ? data.title.slice(0, 100)
           : "Duri.AI harvest alert",
         {
-          body: "Open Duri.AI to review the harvest event.",
+          body:
+            typeof data.body === "string" && data.body.trim()
+              ? data.body.slice(0, 180)
+              : "Open Duri.AI to review the harvest event.",
           icon: "/icons/icon-192.png",
           badge: "/icons/badge-96.png",
           tag: eventId ? `harvest-${eventId}` : "duriai-alert",
