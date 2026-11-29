@@ -129,6 +129,15 @@ export default function DetectionDetails({
       if (mounted.current) setSaving(false);
     }
   }
+  // Only values the sensor actually measured are shown.
+  const vibration = [
+    measured(event.amplitude) && [
+      "Shake strength",
+      `${event.amplitude}${event.amplitudeUnit ? ` ${event.amplitudeUnit}` : ""}`,
+    ],
+    measured(event.frequency) && ["Frequency", `${event.frequency} Hz`],
+    measured(event.duration) && ["Duration", `${event.duration} s`],
+  ].filter(Boolean);
   return (
     <>
       <Link className="d-back" to="/map">
@@ -222,36 +231,19 @@ export default function DetectionDetails({
               )}
             </div>
           </dl>
-          <h3>Vibration</h3>
-          <div className="d-measurements">
-            <div>
-              <strong>
-                {measured(event.amplitude)
-                  ? `${event.amplitude}${event.amplitudeUnit ? ` ${event.amplitudeUnit}` : ""}`
-                  : "—"}
-              </strong>
-              <span>
-                Shake strength
-                {measured(event.amplitude) ? "" : " · not measured"}
-              </span>
-            </div>
-            <div>
-              <strong>
-                {measured(event.frequency) ? `${event.frequency} Hz` : "—"}
-              </strong>
-              <span>
-                Frequency{measured(event.frequency) ? "" : " · not measured"}
-              </span>
-            </div>
-            <div>
-              <strong>
-                {measured(event.duration) ? `${event.duration} s` : "—"}
-              </strong>
-              <span>
-                Duration{measured(event.duration) ? "" : " · not measured"}
-              </span>
-            </div>
-          </div>
+          {vibration.length > 0 && (
+            <>
+              <h3>Vibration</h3>
+              <div className="d-measurements">
+                {vibration.map(([label, value]) => (
+                  <div key={label}>
+                    <strong>{value}</strong>
+                    <span>{label}</span>
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
         </article>
         <aside className="d-feedback">
           <h2>Your feedback</h2>
