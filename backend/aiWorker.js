@@ -3,6 +3,8 @@ const { classify } = require("./detectionPolicy");
 const pool = require("./db");
 
 async function tick() {
+  if (running) return; // previous tick still working, skip this one
+  running = true;
   try {
     // 1. Ambil detection yang dah masuk lebih 10 saat (bagi masa bridge upload gambar)
     const { rows } = await pool.query(
@@ -77,9 +79,11 @@ async function tick() {
           .catch(() => {});
       }
     }
-  } catch (err) {
+    } catch (err) {
     // Safety net: kalau query database utama gagal, log je jangan biar server mati
     console.error("[aiWorker] Critical DB error in tick:", err.message);
+  } finally {
+    running = false;
   }
 }
 
