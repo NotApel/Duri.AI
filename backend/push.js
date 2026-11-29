@@ -239,10 +239,16 @@ function createPushWorker(
       // had no push job. Queue a job for every device that subscribed before
       // the notification was created. UNIQUE(notification_id,subscription_id)
       // means an alert is never sent to the same device twice.
+      // Wait until the AI has checked the photos: the bridge creates the
+      // detection as 'processing', and a push sent then would be cancelled
+      // below. A detection the AI rejected (confident not a durian) is not
+      // pushed, so it never wakes the farmer.
       await pool.query(
         `INSERT INTO push_delivery(delivery_id,notification_id,subscription_id)
          SELECT gen_random_uuid(),n.notification_id,s.subscription_id
            FROM notification n
+           JOIN detection d ON d.detection_id=n.detection_id
+                           AND d.detection_status IN ('VERIFIED','PENDING')
            JOIN push_subscription s ON s.farmer_id=n.farmer_id
            JOIN farmer_session fs ON fs.token_hash=s.session_token_hash AND fs.farmer_id=s.farmer_id
           WHERE fs.expires_at>NOW()
