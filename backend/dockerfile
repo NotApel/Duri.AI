@@ -1,0 +1,25 @@
+# 1. Guna image Node.js sebagai asas (untuk backend kau)
+FROM node:20-slim
+
+# 2. Install Python dan dependensi sistem
+RUN apt-get update && apt-get install -y \
+    python3 \
+    python3-pip \
+    && rm -rf /var/lib/apt/lists/*
+
+# 3. Set working directory
+WORKDIR /app
+
+# 4. Copy file package.json dan install dependensi Node.js
+COPY package*.json ./
+RUN npm install
+
+# 5. Copy requirements.txt dan install dependensi Python
+COPY requirements.txt ./
+RUN pip3 install --no-cache-dir -r requirements.txt
+
+# 6. Copy seluruh kod projek (termasuk infer.py dan model)
+COPY . .
+
+# 7. Start backend Node.js
+CMD ["npm", "start"]
