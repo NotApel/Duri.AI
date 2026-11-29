@@ -481,8 +481,10 @@ h3 {
   align-items: end;
 }
 @media (min-width: 1100px) {
-  .dashboard-grid > .dashboard-recent {
-    grid-column: 1 / 8;
+    .dashboard-grid > .dashboard-chart {
+    grid-column: 1 / -1;
+    justify-self: center;
+    width: min(100%, 760px);
   }
   .dashboard-grid > .dashboard-chart {
     grid-column: 8 / -1;
