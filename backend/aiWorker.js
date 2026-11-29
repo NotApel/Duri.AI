@@ -6,14 +6,16 @@ const pool = require("./db");
 async function tick() {
   // Cari detection yang bridge tinggalkan 'processing'
   const { rows } = await pool.query(
-    `SELECT detection_id
-       FROM detection
-      WHERE detection_status = 'processing'
-      ORDER BY detection_at ASC
-      LIMIT 5`,
-  );
-  if (!rows.length) return;
-
+  `SELECT detection_id
+     FROM detection
+    WHERE detection_status = 'processing'
+      AND detection_at < NOW() - INTERVAL '10 seconds'  <-- TAMBAH BARIS INI
+    ORDER BY detection_at ASC
+    LIMIT 5`,
+);
+  if (rows.length > 0) {
+       console.log(`[aiWorker] Found ${rows.length} processing detection(s).`);
+    }
   for (const { detection_id } of rows) {
     try {
       // Ambil gambar dari detection_image (bridge isi di sini, bukan image_urls)
