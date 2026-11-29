@@ -153,8 +153,8 @@ export default function AppLayout() {
       </header>
       <main id="main-content" className="app-main">
         <p className="ui-notice app-preview">
-          Development preview. Simulations are labelled. Hardware operation and
-          model training remain unverified.
+          Trial version. Practice data is clearly marked. The sensors and AI
+          are still being tested in the orchard.
         </p>
         {sessionError && (
           <p className="ui-notice ui-error mb-4" role="alert">

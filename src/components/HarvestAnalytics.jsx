@@ -129,7 +129,7 @@ export default function HarvestAnalytics() {
     if (deletingId) return;
     if (
       !window.confirm(
-        `Permanently delete this detection log (${eventDate(event.time)} ${eventTime(event.time)}, ${event.node})? Its images and farmer feedback will also be deleted. This cannot be undone.`,
+        `Delete the detection from ${eventDate(event.time)}, ${eventTime(event.time)} (${event.node})?\n\nIts photos and feedback will be deleted too. You can't undo this.`,
       )
     )
       return;
@@ -154,10 +154,10 @@ export default function HarvestAnalytics() {
       </header>
       <div className="d-demo">
         <div>
-          <strong>Backend records</strong>
+          <strong>Your harvest records</strong>
           <span>
-            Backend detection history · 20 records per page · exports include
-            the current page · all times in Malaysia time (MYT)
+            20 records per page · downloads include this page · times are
+            Malaysia time
           </span>
         </div>
       </div>

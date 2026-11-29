@@ -19,7 +19,7 @@ export async function farmRequest(path, options = {}) {
   } catch (error) {
     if ([404, 405, 501].includes(error.status))
       throw new Error(
-        "This operation is not available on the current backend. Your changes were not saved. Use Browser simulation to preview it; see the backend setup guide for implementation.",
+        "This operation is not available on the current backend. Your changes were not saved. You can try it in Practice mode.",
         { cause: error },
       );
     throw error;
@@ -95,8 +95,8 @@ export async function markBackendRead(id, farmerId) {
 }
 
 export async function deleteBackendRecord(kind, id) {
-  if (!["plots", "nodes"].includes(kind) || !recordId(id))
-    throw new Error("Invalid record.");
+  if (!["plots", "nodes", "notifications", "detections"].includes(kind) || !recordId(id))
+    throw new Error("This item can't be deleted. Refresh the page and try again.");
   return farmRequest(`/${kind}/${id}`, { method: "DELETE" });
 }
 export async function fetchMapNodes(options) {

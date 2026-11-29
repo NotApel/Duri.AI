@@ -91,10 +91,10 @@ export default function Detections({ mode = "map" }) {
     <section className="detections">
       <div className="d-demo">
         <div>
-          <strong>Backend records</strong>
+          <strong>Latest detections</strong>
           <span>
-            Latest records returned by the API · hardware operation and model
-            training remain unverified
+            The sensors and AI are still being tested. Check the photo before
+            walking to the tree.
           </span>
         </div>
       </div>

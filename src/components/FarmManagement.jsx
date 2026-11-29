@@ -36,20 +36,20 @@ export default function FarmManagement({ page }) {
       </header>
       <div className="farm-source">
         <label className="ui-field" htmlFor="farm-source">
-          Management data source
+          Show
           <select
             id="farm-source"
             value={mode}
             onChange={(e) => setMode(e.target.value)}
           >
-            <option value="simulation">Browser simulation</option>
-            <option value="backend">Backend records</option>
+            <option value="backend">My orchard (real data)</option>
+            <option value="simulation">Practice mode</option>
           </select>
         </label>
         <p className="ui-notice">
           {mode === "simulation"
-            ? "Simulation · saved only in this browser for your account. No hardware is contacted. Regular detections and Harvest Logs remain on backend data."
-            : "Backend records · changes save after server confirmation. Node connection, battery and locations come from device reports."}
+            ? "Practice mode · saved only on this device. No real sensors are used. Detections and Harvest Logs always show your real orchard."
+            : "Your real orchard. Sensor status, battery and locations come from your devices."}
         </p>
         {mode === "simulation" && (
           <button
@@ -57,13 +57,13 @@ export default function FarmManagement({ page }) {
             onClick={() => {
               if (
                 window.confirm(
-                  "Reset this account’s simulated plots, nodes, candidate events and notifications? Backend records are not affected.",
+                  "Clear all practice plots, sensors, detections and notifications? Your real orchard data is not affected.",
                 )
               )
                 dispatch({ type: "reset" });
             }}
           >
-            Reset farm simulation
+            Clear practice data
           </button>
         )}
       </div>

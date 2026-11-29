@@ -22,7 +22,7 @@ export default function Notifications() {
   const [filter, setFilter] = useState("all");
   const [selectedId, setSelectedId] = useState("");
   const [saving, setSaving] = useState(false);
-  const [deleting, setDeleting] = useState(false);
+  const [deleting, setDeleting] = useState(""); // id being deleted
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const pending = useRef(false);
@@ -37,7 +37,7 @@ export default function Notifications() {
     setError("");
     if (mode === "simulation") {
       if (dispatch({ type: "markRead", id: selected.notification_id }))
-        setMessage("Notification marked as read in this browser simulation.");
+        setMessage("Marked as read.");
       return;
     }
     if (!online || backend.loading || backend.error) return;
@@ -49,7 +49,7 @@ export default function Notifications() {
         ...previous,
         [receipt.notification_id]: receipt,
       }));
-      setMessage("Notification marked as read by the backend.");
+      setMessage("Marked as read.");
       backend.refresh();
     } catch (error) {
       setError(error.message);
@@ -58,32 +58,38 @@ export default function Notifications() {
       setSaving(false);
     }
   }
-  async function removeNotification() {
-    if (!selected || pending.current) return;
-    if (!window.confirm(`Delete “${selected.title}”? This cannot be undone.`))
+  const canChange =
+    mode === "simulation" || (online && !backend.loading && !backend.error);
+  async function removeNotification(row = selected) {
+    if (!row || pending.current) return;
+    if (
+      !window.confirm(
+        `Delete this notification?\n\n“${row.title}” · ${farmDate(row.created_at)}\n\nThe detection itself is kept.`,
+      )
+    )
       return;
     setError("");
     setMessage("");
     if (mode === "simulation") {
-      if (dispatch({ type: "deleteNotification", id: selected.notification_id })) {
-        setSelectedId("");
-        setMessage("Simulated notification deleted.");
+      if (dispatch({ type: "deleteNotification", id: row.notification_id })) {
+        if (selectedId === row.notification_id) setSelectedId("");
+        setMessage("Notification deleted.");
       }
       return;
     }
-    if (!online || backend.loading || backend.error) return;
+    if (!canChange) return;
     pending.current = true;
-    setDeleting(true);
+    setDeleting(row.notification_id);
     try {
-      await deleteBackendRecord("notifications", selected.notification_id);
-      setSelectedId("");
+      await deleteBackendRecord("notifications", row.notification_id);
+      if (selectedId === row.notification_id) setSelectedId("");
       setMessage("Notification deleted.");
       backend.refresh();
     } catch (error) {
       setError(error.message);
     } finally {
       pending.current = false;
-      setDeleting(false);
+      setDeleting("");
     }
   }
   return (
@@ -113,20 +119,17 @@ export default function Notifications() {
         )}
       </div>
       <p className="ui-muted">
-        {rows.filter((row) => !row.is_read).length} unread in{" "}
-        {mode === "simulation"
-          ? "this browser simulation"
-          : "the returned API records"}
-        . Opening a notification does not mark it read. Browser push delivery is
-        not connected.
+        {rows.filter((row) => !row.is_read).length} unread
+        {mode === "simulation" ? " (practice mode)" : ""}. Phone alerts are not
+        turned on yet, so check this page for new detections.
       </p>
       {mode === "backend" && (
         <FarmListState resource={backend} noun="notifications" />
       )}
       {mode === "backend" && !online && (
         <p className="ui-notice" role="status">
-          You’re offline. Displayed notifications may be stale; read updates
-          require a connection.
+          You’re offline. These notifications may be out of date. Connect to
+          the internet to mark them read or delete them.
         </p>
       )}
       {message && (
@@ -144,22 +147,32 @@ export default function Notifications() {
           <h2>Notifications</h2>
           <ul className="farm-record-list">
             {visible.map((row) => (
-              <li key={row.notification_id}>
+              <li key={row.notification_id} className="farm-noti-row">
+                <div>
+                  <button
+                    className="ui-text-link"
+                    aria-pressed={selectedId === row.notification_id}
+                    onClick={() => {
+                      setSelectedId(row.notification_id);
+                      setError("");
+                      setMessage("");
+                      requestAnimationFrame(() => heading.current?.focus());
+                    }}
+                  >
+                    {row.title}
+                  </button>
+                  <p>
+                    {row.is_read ? "Read" : "Unread"} · {farmDate(row.created_at)}
+                  </p>
+                </div>
                 <button
-                  className="ui-text-link"
-                  aria-pressed={selectedId === row.notification_id}
-                  onClick={() => {
-                    setSelectedId(row.notification_id);
-                    setError("");
-                    setMessage("");
-                    requestAnimationFrame(() => heading.current?.focus());
-                  }}
+                  className="ui-button"
+                  aria-label={`Delete notification: ${row.title}, ${farmDate(row.created_at)}`}
+                  disabled={Boolean(deleting) || !canChange}
+                  onClick={() => removeNotification(row)}
                 >
-                  {row.title}
+                  {deleting === row.notification_id ? "Deleting…" : "Delete"}
                 </button>
-                <p>
-                  {row.is_read ? "Read" : "Unread"} · {farmDate(row.created_at)}
-                </p>
               </li>
             ))}
           </ul>
@@ -167,10 +180,10 @@ export default function Notifications() {
             (mode === "simulation" || (backend.loaded && !backend.error)) && (
               <p role="status">
                 {filter === "unread"
-                  ? "No unread notifications."
+                  ? "No unread notifications. You’re all caught up."
                   : filter === "read"
-                    ? "No read notifications."
-                    : "No notifications available."}
+                    ? "No read notifications yet."
+                    : "No notifications yet. New detections will show up here."}
               </p>
             )}
           {mode === "simulation" && !rows.length && (
@@ -211,7 +224,7 @@ export default function Notifications() {
                 </Link>
               </p>
             ) : (
-              <p>No valid detection link was supplied.</p>
+              <p>This notification isn’t linked to a detection.</p>
             )}
             <div className="ui-actions">
               <button
@@ -232,23 +245,19 @@ export default function Notifications() {
               </button>
               <button
                 className="ui-button"
-                disabled={
-                  deleting ||
-                  (mode === "backend" &&
-                    (!online || backend.loading || Boolean(backend.error)))
-                }
-                onClick={removeNotification}
+                disabled={Boolean(deleting) || !canChange}
+                onClick={() => removeNotification(selected)}
               >
-                {deleting ? "Deleting…" : "Delete"}
+                {deleting === selected.notification_id ? "Deleting…" : "Delete"}
               </button>
               <button className="ui-button" onClick={() => setSelectedId("")}>
-                Close notification
+                Close
               </button>
             </div>
           </section>
         ) : (
           <p className="farm-empty">
-            Select a notification to view its details.
+            Tap a notification to see the details.
           </p>
         )}
       </div>
