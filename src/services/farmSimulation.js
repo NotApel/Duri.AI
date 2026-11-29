@@ -125,6 +125,13 @@ export function updateFarm(state, action) {
       last_ping_at: null,
       ...previous,
       ...payload,
+      ...("latitude" in payload
+        ? {
+            location_source: payload.latitude === null ? null : "FARMER",
+            location_recorded_at:
+              payload.latitude === null ? null : new Date().toISOString(),
+          }
+        : {}),
     };
     return {
       ...state,

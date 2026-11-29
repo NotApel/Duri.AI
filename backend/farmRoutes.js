@@ -151,17 +151,37 @@ function createFarmRoutes(pool, authenticate, deviceAuth) {
       text(body.firmware_version, "Firmware version", 20, true),
     ];
   }
+  // Farmer-set node position (map pin or phone GPS). Both coordinates or
+  // neither; null for both clears it. Undefined for both leaves it unchanged.
+  function farmerLocation(body) {
+    const { latitude, longitude } = body;
+    if (latitude === undefined && longitude === undefined) return { set: false };
+    if (latitude === null && longitude === null)
+      return { set: true, latitude: null, longitude: null };
+    return {
+      set: true,
+      latitude: number(latitude, "Latitude", -90, 90),
+      longitude: number(longitude, "Longitude", -180, 180),
+    };
+  }
   router.post(
     "/plots/:plotId/nodes",
     authenticate,
     route(async (req, res) => {
       const values = nodeValues(req.body || {});
+      const place = farmerLocation(req.body || {});
+      const latitude = place.set ? place.latitude : null;
+      const longitude = place.set ? place.longitude : null;
       const node = await transaction(pool, async (client) => {
         await ownPlot(client, req.params.plotId, req.farmer.id, true);
         return (
           await client.query(
-            "INSERT INTO sensor_node (plot_id,node_name,firmware_version,status,battery_level,last_ping_at) VALUES ($1,$2,$3,'OFFLINE',NULL,NULL) RETURNING *",
-            [req.params.plotId, ...values],
+            `INSERT INTO sensor_node (plot_id,node_name,firmware_version,status,battery_level,last_ping_at,
+               latitude,longitude,location_recorded_at,location_source)
+             VALUES ($1,$2,$3,'OFFLINE',NULL,NULL,$4::numeric,$5::numeric,
+               CASE WHEN $4::numeric IS NULL THEN NULL ELSE NOW() END,
+               CASE WHEN $4::numeric IS NULL THEN NULL ELSE 'FARMER' END) RETURNING *`,
+            [req.params.plotId, ...values, latitude, longitude],
           )
         ).rows[0];
       });
@@ -183,6 +203,7 @@ function createFarmRoutes(pool, authenticate, deviceAuth) {
     route(async (req, res) => {
       const body = req.body || {};
       const values = nodeValues(body);
+      const place = farmerLocation(body);
       if (body.is_active !== undefined && typeof body.is_active !== "boolean")
         fail(400, "Active state must be a boolean.");
       const node = await transaction(pool, async (client) => {
@@ -211,12 +232,22 @@ function createFarmRoutes(pool, authenticate, deviceAuth) {
           );
         return (
           await client.query(
-            "UPDATE sensor_node SET plot_id=$1,node_name=$2,firmware_version=$3,is_active=$4 WHERE node_id=$5 RETURNING *",
+            `UPDATE sensor_node SET plot_id=$1,node_name=$2,firmware_version=$3,is_active=$4,
+               latitude=CASE WHEN $6 THEN $7::numeric ELSE latitude END,
+               longitude=CASE WHEN $6 THEN $8::numeric ELSE longitude END,
+               location_recorded_at=CASE WHEN NOT $6 THEN location_recorded_at
+                 WHEN $7::numeric IS NULL THEN NULL ELSE NOW() END,
+               location_source=CASE WHEN NOT $6 THEN location_source
+                 WHEN $7::numeric IS NULL THEN NULL ELSE 'FARMER' END
+             WHERE node_id=$5 RETURNING *`,
             [
               plotId,
               ...values,
               body.is_active ?? previous.is_active,
               previous.node_id,
+              place.set,
+              place.set ? place.latitude : null,
+              place.set ? place.longitude : null,
             ],
           )
         ).rows[0];
@@ -282,7 +313,8 @@ function createFarmRoutes(pool, authenticate, deviceAuth) {
       battery_recorded_at=CASE WHEN NOT $8 THEN battery_recorded_at
         WHEN $1::integer IS NULL THEN NULL ELSE NOW() END,
       latitude=CASE WHEN $2 THEN $3 ELSE latitude END,longitude=CASE WHEN $2 THEN $4 ELSE longitude END,
-      location_recorded_at=CASE WHEN $2 THEN NOW() ELSE location_recorded_at END
+      location_recorded_at=CASE WHEN $2 THEN NOW() ELSE location_recorded_at END,
+      location_source=CASE WHEN $2 THEN 'DEVICE' ELSE location_source END
       WHERE node_id=$5 AND is_active=TRUE
       AND ($6::uuid IS NULL OR EXISTS (
         SELECT 1 FROM gateway_node gn JOIN device_gateway dg ON dg.gateway_id=gn.gateway_id

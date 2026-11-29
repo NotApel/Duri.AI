@@ -41,6 +41,12 @@ export function nodePayload(draft) {
     node_name: text(draft.node_name, "Node name", 50),
     firmware_version:
       text(draft.firmware_version ?? "", "Firmware version", 20, true) || null,
+    // Only sent when the farmer changed the pin; null removes it.
+    ...(draft.location_changed
+      ? draft.pin
+        ? { latitude: draft.pin[0], longitude: draft.pin[1] }
+        : { latitude: null, longitude: null }
+      : {}),
   };
 }
 function list(rows, kind, transform) {
@@ -92,6 +98,9 @@ export function normalizeNodes(rows, plotId) {
       is_active: row.is_active !== false,
       latitude: optionalCoordinate(row.latitude, 90),
       longitude: optionalCoordinate(row.longitude, 180),
+      location_source: ["DEVICE", "FARMER"].includes(row.location_source)
+        ? row.location_source
+        : null,
       location_recorded_at:
         typeof row.location_recorded_at === "string" &&
         Number.isFinite(Date.parse(row.location_recorded_at))

@@ -3,6 +3,9 @@ import { useFarm } from "../services/FarmContext";
 import { useFarmList } from "../services/useFarmList";
 import { saveBackendNode, deleteBackendRecord } from "../services/farmApi";
 import { FarmPlotPicker, FarmListState } from "./FarmControls";
+import NodeLocationPicker from "./NodeLocationPicker";
+import { nodeLocation } from "../services/nodeLocation";
+import { farmDate } from "../services/farmData";
 export default function NodeManagement() {
   const {
     mode,
@@ -36,8 +39,8 @@ export default function NodeManagement() {
   function edit(node) {
     setDraft(
       node
-        ? { ...node }
-        : { node_name: "", plot_id: selectedPlotId },
+        ? { ...node, pin: nodeLocation(node.latitude, node.longitude) }
+        : { node_name: "", plot_id: selectedPlotId, pin: null },
     );
     setError("");
     setMessage("");
@@ -58,7 +61,7 @@ export default function NodeManagement() {
         setSelectedId(id);
         setDraft(null);
         setMessage(
-          "Node configuration saved in this browser simulation. No hardware was registered or updated.",
+          "Node saved (practice mode).",
         );
       }
       return;
@@ -71,7 +74,7 @@ export default function NodeManagement() {
       setSelectedId(result.node_id);
       setDraft(null);
       setMessage(
-        "Node configuration saved by the backend. This does not install firmware or confirm device connectivity.",
+        "Node saved.",
       );
       backend.refresh();
     } catch (error) {
@@ -208,7 +211,7 @@ export default function NodeManagement() {
             </caption>
             <thead>
               <tr>
-                {["Node", "Battery"].map((text) => (
+                {["Node", "Location", "Battery"].map((text) => (
                   <th scope="col" key={text}>
                     {text}
                   </th>
@@ -233,6 +236,11 @@ export default function NodeManagement() {
                     </button>
                   </td>
                   <td>
+                    {nodeLocation(node.latitude, node.longitude)
+                      ? "Pinned"
+                      : "Not set"}
+                  </td>
+                  <td>
                     {node.battery_level == null
                       ? "Unavailable"
                       : `${node.battery_level}%`}
@@ -252,7 +260,7 @@ export default function NodeManagement() {
       {draft ? (
         <form className="ui-panel ui-form farm-editor" onSubmit={save}>
           <h2 ref={heading} tabIndex={-1}>
-            {draft.node_id ? "Edit node assignment" : "Register node"}
+            {draft.node_id ? "Edit node" : "Register node"}
           </h2>
           <fieldset disabled={saving}>
             <legend className="sr-only">Node configuration</legend>
@@ -286,9 +294,25 @@ export default function NodeManagement() {
                 }
               />
             </label>
+            <NodeLocationPicker
+              value={draft.pin}
+              fallback={
+                nodes
+                  .filter((n) => n.node_id !== draft.node_id)
+                  .map((n) => nodeLocation(n.latitude, n.longitude))
+                  .find(Boolean) ||
+                (() => {
+                  const plot = plots.find((p) => p.plot_id === draft.plot_id);
+                  return plot ? nodeLocation(plot.latitude, plot.longitude) : null;
+                })()
+              }
+              onChange={(pin) =>
+                setDraft({ ...draft, pin, location_changed: true })
+              }
+            />
             <p className="ui-muted">
-              Registration records configuration only. Nodes with sensor or
-              event history cannot be reassigned.
+              A node that already has sensor history can’t be moved to another
+              plot.
             </p>
             <div className="ui-actions">
               <button
@@ -327,6 +351,18 @@ export default function NodeManagement() {
                 <dt>Availability</dt>
                 <dd>{selected.is_active === false ? "Disabled" : "Enabled"}</dd>
               </div>
+              <div>
+                <dt>Location</dt>
+                <dd>
+                  {nodeLocation(selected.latitude, selected.longitude)
+                    ? `${selected.latitude}, ${selected.longitude} · ${
+                        selected.location_source === "FARMER"
+                          ? "pinned by you"
+                          : "sent by the device"
+                      }${selected.location_recorded_at ? ` on ${farmDate(selected.location_recorded_at)}` : ""}`
+                    : "Not set. Tap Edit node to pin it on the map."}
+                </dd>
+              </div>
             </dl>
             <div className="ui-actions">
               <button
@@ -334,7 +370,7 @@ export default function NodeManagement() {
                 disabled={saving || unavailable}
                 onClick={() => edit(selected)}
               >
-                Edit / reassign node
+                Edit node
               </button>
               <button
                 className="ui-button"

@@ -31,6 +31,7 @@ async function migrateAuth(pool) {
       "005_feedback_categories.sql",
       "006_battery_measurement_time.sql",
       "007_ai_training_runs.sql",
+      "008_node_location_source.sql",
     ]) {
       const sql = await readFile(
         path.join(__dirname, "migrations", filename),
