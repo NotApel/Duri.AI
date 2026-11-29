@@ -39,7 +39,7 @@ test("numeric database measurements are normalized without replacing zero values
   assert.equal(event.amplitude, 0);
   assert.equal(event.frequency, 18);
   assert.equal(event.confidence, 87.5);
-  assert.equal(detectionType(event), "Not durian");
+  assert.equal(detectionType(event), "Not durian · AI guess");
 });
 test("invalid detection responses surface an error instead of a fabricated empty result", () => {
   assert.throws(() => normalizeDetections({ error: "database unavailable" }));

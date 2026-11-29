@@ -95,13 +95,35 @@ function normalizeFeedback(row, eventTime) {
     eventTime,
   };
 }
+// The final answer for a detection: the farmer's answer when there is one,
+// otherwise the AI's guess. The AI's prediction itself is never changed (it is
+// what retraining learns from); this only decides what the logs show.
+// Works for normalized events and for raw API rows.
+const typeNames = { DURIAN: "Durian", NOT_DURIAN: "Not durian" };
 export function detectionType(event) {
-  const type =
-    event.prediction ||
-    (["PENDING", "VERIFYING"].includes(event.status)
+  const ai =
+    { Durian: "DURIAN", "Not durian": "NOT_DURIAN" }[event.prediction] ||
+    (typeNames[event.prediction] ? event.prediction : null);
+  const rawFeedback = event.farmer_feedback;
+  const farmer =
+    event.feedback?.label ||
+    (typeof rawFeedback?.correct_detection === "boolean"
+      ? rawFeedback.correct_detection
+        ? "DURIAN"
+        : "NOT_DURIAN"
+      : null);
+  let type;
+  if (farmer && ai && farmer !== ai)
+    type = `${typeNames[farmer]} · you corrected the AI`;
+  else if (farmer) type = `${typeNames[farmer]} · confirmed by you`;
+  else if (ai) type = `${typeNames[ai]} · AI guess`;
+  else
+    type = ["PENDING", "VERIFYING"].includes(
+      event.status ?? event.detection_status,
+    )
       ? "Awaiting verification"
-      : "Unknown");
-  return event.simulation ? `${type} (simulated)` : type;
+      : "Unknown";
+  return event.simulation || event.is_simulation ? `${type} (simulated)` : type;
 }
 export function normalizeCategories(rows) {
   if (!Array.isArray(rows))

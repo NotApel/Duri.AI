@@ -57,7 +57,11 @@ function createDetectionRoutes(
         if (!["DURIAN", "NOT_DURIAN"].includes(req.query.prediction))
           fail(400, "Invalid detection type.");
         values.push(req.query.prediction);
-        where += ` AND d.prediction=$${values.length}`;
+        // Filter on the final answer: the farmer's latest feedback when there
+        // is one, otherwise the AI's prediction (which itself is unchanged).
+        where += ` AND COALESCE((SELECT CASE WHEN df.correct_detection THEN 'DURIAN' ELSE 'NOT_DURIAN' END
+            FROM detection_feedback df WHERE df.detection_id=d.detection_id AND df.farmer_id=fp.farmer_id
+            ORDER BY df.feedback_at DESC,df.feedback_id DESC LIMIT 1), d.prediction)=$${values.length}`;
       }
       if (req.query.cursor !== undefined) {
         let cursor;

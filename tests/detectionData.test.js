@@ -31,7 +31,7 @@ test("database IDs retain precision and absent evidence never becomes fabricated
     "amplitudeUnit",
   ])
     assert.equal(event[name], null);
-  assert.equal(detectionType(event), "Durian");
+  assert.equal(detectionType(event), "Durian · AI guess");
   assert.equal(
     detectionType(
       normalizeDetections([
@@ -230,4 +230,28 @@ test("server feedback without an optional category or comment remains an accepte
     getItem: () => JSON.stringify({ [event.id]: event.feedback }),
   };
   assert.deepEqual(readReceipts("42", storage)[event.id], event.feedback);
+});
+
+test("the logs show the farmer's answer when it differs from the AI", () => {
+  // Normalized event: AI said Durian, farmer said not durian.
+  assert.equal(
+    detectionType({ prediction: "Durian", feedback: { label: "NOT_DURIAN" } }),
+    "Not durian · you corrected the AI",
+  );
+  assert.equal(
+    detectionType({ prediction: "Durian", feedback: { label: "DURIAN" } }),
+    "Durian · confirmed by you",
+  );
+  // Raw API row (dashboard): farmer_feedback.correct_detection.
+  assert.equal(
+    detectionType({
+      prediction: "DURIAN",
+      farmer_feedback: { correct_detection: false },
+    }),
+    "Not durian · you corrected the AI",
+  );
+  assert.equal(
+    detectionType({ prediction: "NOT_DURIAN", farmer_feedback: null }),
+    "Not durian · AI guess",
+  );
 });
