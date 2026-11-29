@@ -42,6 +42,10 @@ export default function Detections({ mode = "map" }) {
     nextCursor,
     loadMore,
     moreLoading,
+    queued,
+    addQueued,
+    cancelQueued,
+    syncQueued,
   } = useDetections();
   const direct = useDetectionRecord(eventId);
   const records = Object.fromEntries(
@@ -98,12 +102,6 @@ export default function Detections({ mode = "map" }) {
           </span>
         </div>
       </div>
-      {!online && (
-        <p className="d-notice" role="status">
-          You’re offline. Displayed backend records may be stale. Feedback
-          requires a connection.
-        </p>
-      )}
       <header className="d-heading">
         <div>
           <h2 className="d-page-title" ref={heading} tabIndex={-1}>
@@ -176,8 +174,12 @@ export default function Detections({ mode = "map" }) {
               direct.refresh();
             }}
             online={online}
-            available={!direct.loading && !direct.error}
+            available={Boolean(event)}
             StatusBadge={Badge}
+            queued={queued[event.id]}
+            onQueue={addQueued}
+            onCancelQueued={cancelQueued}
+            onSendQueued={syncQueued}
           />
         ) : (
           <div className="d-empty">
@@ -307,7 +309,9 @@ export default function Detections({ mode = "map" }) {
                       ? records[item.id].label === "DURIAN"
                         ? "Farmer assessment: Durian"
                         : "Farmer assessment: No Durian"
-                      : "Awaiting farmer review"}{" "}
+                      : queued[item.id]
+                        ? "Your answer is waiting to send"
+                        : "Awaiting farmer review"}{" "}
                     ·{" "}
                     {item.location
                       ? "Node location available"

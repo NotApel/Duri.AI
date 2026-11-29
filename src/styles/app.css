@@ -699,3 +699,33 @@ h3 {
     justify-content: center;
   }
 }
+
+/* Offline banner (AppLayout) */
+.app-offline {
+  border-color: #b98a1d;
+  background: color-mix(in srgb, var(--ui-gold) 45%, white);
+  color: var(--ui-ink);
+}
+.offline-settings {
+  display: grid;
+  gap: 14px;
+}
+.offline-settings h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.offline-settings .farm-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 12px 24px;
+  margin: 0;
+}
+.offline-settings .farm-facts dt {
+  font-size: 12px;
+  color: var(--ui-muted);
+}
+.offline-settings .farm-facts dd {
+  margin: 2px 0 0;
+  font-weight: 600;
+}

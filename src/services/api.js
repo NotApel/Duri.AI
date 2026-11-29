@@ -1,3 +1,4 @@
+import { clearOfflineData, readResponse, saveResponse } from "./offlineStore";
 // Production must explicitly target the HTTPS backend API; localhost remains convenient in development.
 if (import.meta.env?.PROD) {
   try {
@@ -43,7 +44,48 @@ function clearCredentials() {
   localStorage.removeItem("farmer");
 }
 
+// Reads that are saved on the phone for offline use. Login/registration and
+// anything that changes data are never served from the saved copy.
+const OFFLINE_SKIP = /^\/(auth\/(login|register|forgot-password|reset-password|logout)|health)/;
+function offlineReadable(path, options) {
+  return (
+    (options.method || "GET").toUpperCase() === "GET" &&
+    !OFFLINE_SKIP.test(path)
+  );
+}
+// Which saved copy is on screen right now (for the "offline" banner).
+let showingSaved = null;
+export function savedDataInUse() {
+  return showingSaved;
+}
+function markSaved(value) {
+  const changed = (showingSaved?.savedAt || null) !== (value?.savedAt || null);
+  showingSaved = value;
+  if (changed) window.dispatchEvent(new Event("duriai:offline-changed"));
+}
+async function fromSaved(path, error) {
+  const saved = await readResponse(path);
+  if (!saved) {
+    const offlineError = new Error(
+      navigator.onLine === false
+        ? "You’re offline, and this page hasn’t been saved on this phone yet. Open it once with internet to keep a copy."
+        : error.message,
+      { cause: error },
+    );
+    offlineError.offline = true;
+    throw offlineError;
+  }
+  markSaved({ savedAt: saved.savedAt });
+  return saved.body;
+}
+
 export async function apiRequest(path, options = {}) {
+  const offlineRead = offlineReadable(path, options);
+  // No signal at all: answer from the saved copy at once instead of waiting
+  // for a timeout.
+  if (offlineRead && navigator.onLine === false)
+    return fromSaved(path, new Error("Unable to reach the server."));
+
   const publicAuth = [
     "/auth/login",
     "/auth/register",
@@ -66,10 +108,12 @@ export async function apiRequest(path, options = {}) {
     });
   } catch (error) {
     if (error.name === "AbortError") throw error;
-    throw new Error(
+    const networkError = new Error(
       "Unable to reach the server. Please check your connection and try again.",
       { cause: error },
     );
+    if (offlineRead) return fromSaved(path, networkError);
+    throw networkError;
   }
 
   const body =
@@ -81,6 +125,14 @@ export async function apiRequest(path, options = {}) {
           return {};
         });
 
+  // Server down or restarting (e.g. Render 502/503): use the saved copy too.
+  if (!response.ok && response.status >= 500 && offlineRead) {
+    const saved = await readResponse(path);
+    if (saved) {
+      markSaved({ savedAt: saved.savedAt });
+      return saved.body;
+    }
+  }
   if (!response.ok) {
     if (
       response.status === 401 &&
@@ -98,6 +150,10 @@ export async function apiRequest(path, options = {}) {
     );
     error.status = response.status;
     throw error;
+  }
+  if (offlineRead) {
+    saveResponse(path, body);
+    markSaved(null);
   }
   return body;
 }
@@ -187,6 +243,9 @@ export async function logoutFarmer() {
     }
   }
   clearCredentials();
+  // Logging out removes everything saved on this phone. (An expired session
+  // does not, so feedback waiting offline is not lost; it is kept per farmer.)
+  await clearOfflineData();
 }
 
 // ==========================================

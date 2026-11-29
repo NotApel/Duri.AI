@@ -2,6 +2,8 @@ import { useContext, useRef, useState, useEffect } from "react"; // Added useEff
 import { AuthContext } from "../services/AuthContext";
 import { Outlet, NavLink, useNavigate, useLocation } from "react-router-dom";
 import { apiRequest } from "../services/api"; // Added apiRequest
+import { useOfflineStatus } from "../services/useOfflineStatus";
+import { farmDate } from "../services/farmData";
 import {
   LayoutDashboard,
   ClipboardList,
@@ -46,7 +48,9 @@ export default function AppLayout() {
   const navigate = useNavigate();
   const location = useLocation();
   const moreMenu = useRef(null);
-  const { logout, sessionError, refresh } = useContext(AuthContext);
+  const { logout, sessionError, refresh, farmer } = useContext(AuthContext);
+  const offline = useOfflineStatus(farmer?.farmer_id);
+  const waiting = offline.summary?.queued || 0;
   const [loggingOut, setLoggingOut] = useState(false);
   const [logoutError, setLogoutError] = useState("");
   const logoutPending = useRef(false);
@@ -156,6 +160,25 @@ export default function AppLayout() {
           Trial version. Practice data is clearly marked. The sensors and AI
           are still being tested in the orchard.
         </p>
+        {(!offline.online || offline.showingSaved) && (
+          <p className="ui-notice app-offline" role="status">
+            <strong>
+              {offline.online ? "Can’t reach the server." : "No internet."}
+            </strong>{" "}
+            Showing what was saved on this phone
+            {offline.showingSaved?.savedAt
+              ? ` (last updated ${farmDate(offline.showingSaved.savedAt)})`
+              : ""}
+            .
+            {waiting > 0 &&
+              ` ${waiting} feedback waiting to send when you’re back online.`}
+          </p>
+        )}
+        {offline.online && !offline.showingSaved && waiting > 0 && (
+          <p className="ui-notice" role="status">
+            Sending {waiting} feedback you gave offline…
+          </p>
+        )}
         {sessionError && (
           <p className="ui-notice ui-error mb-4" role="alert">
             {sessionError}{" "}

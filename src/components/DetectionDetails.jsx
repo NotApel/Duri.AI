@@ -7,6 +7,7 @@ import {
   submitFeedback,
 } from "../services/detectionApi";
 import DetectionImages from "./DetectionImages";
+import { isNetworkFailure } from "../services/feedbackQueue";
 import { CONFIDENCE_THRESHOLD } from "../services/detectionData";
 const date = (value) =>
   new Date(value).toLocaleString("en-MY", {
@@ -25,6 +26,10 @@ export default function DetectionDetails({
   online,
   available,
   StatusBadge,
+  queued,
+  onQueue,
+  onCancelQueued,
+  onSendQueued,
 }) {
   const { farmer } = useContext(AuthContext);
   const [label, setLabel] = useState("");
@@ -69,8 +74,10 @@ export default function DetectionDetails({
   async function submit(e) {
     e.preventDefault();
     if (pending.current || receipt) return;
-    if (!online || !available) {
-      setError("Refresh the event while online before submitting feedback.");
+    if (!available) {
+      setError(
+        "This detection couldn’t be loaded. Open it again with internet before giving feedback.",
+      );
       return;
     }
     const category = categories.rows.find((row) => row.id === categoryId);
@@ -105,13 +112,33 @@ export default function DetectionDetails({
             reader.readAsDataURL(file);
           })
         : null;
-      const result = await submitFeedback(event.id, {
-        farmerId: farmer?.farmer_id,
+      const answer = {
         label,
-        categoryId,
-        comment,
+        categoryId: category?.id || null,
+        category: category?.name || "No category supplied",
+        comment: comment.trim(),
         image,
-      });
+        eventTime: event.time,
+      };
+      // No signal: keep the answer on this phone and send it later.
+      if (navigator.onLine === false) {
+        await onQueue(event.id, answer);
+        return;
+      }
+      let result;
+      try {
+        result = await submitFeedback(event.id, {
+          farmerId: farmer?.farmer_id,
+          label,
+          categoryId,
+          comment,
+          image,
+        });
+      } catch (sendError) {
+        if (!isNetworkFailure(sendError)) throw sendError;
+        await onQueue(event.id, answer);
+        return;
+      }
       // Keep the acknowledgement even if the farmer navigated away during POST.
       onSave(event.id, {
         label,
@@ -250,7 +277,45 @@ export default function DetectionDetails({
           <p>
             Record your own assessment. The model prediction remains separate.
           </p>
-          {receipt ? (
+          {!receipt && queued ? (
+            <div
+              className={queued.error ? "d-error" : "d-success"}
+              role="status"
+            >
+              <strong>
+                {queued.error
+                  ? "This feedback couldn’t be sent."
+                  : "Saved on this phone · waiting to send"}
+              </strong>
+              <p>
+                Your answer: {labels[queued.label]} · {queued.category}
+              </p>
+              {queued.comment && <p>{queued.comment}</p>}
+              <p>
+                {queued.error
+                  ? queued.error
+                  : `Saved ${date(queued.queuedAt)}. It will be sent automatically when you’re back online.`}
+              </p>
+              <div className="ui-actions">
+                {online && !queued.error && (
+                  <button
+                    type="button"
+                    className="ui-button"
+                    onClick={onSendQueued}
+                  >
+                    Send now
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="ui-button"
+                  onClick={() => onCancelQueued(event.id)}
+                >
+                  {queued.error ? "Remove and answer again" : "Undo"}
+                </button>
+              </div>
+            </div>
+          ) : receipt ? (
             <div className="d-success" role="status">
               <strong>Feedback accepted by the server.</strong>
               <p>
@@ -286,7 +351,7 @@ export default function DetectionDetails({
                   </p>
                 )}
               <form onSubmit={submit}>
-                <fieldset disabled={saving || !online || !available}>
+                <fieldset disabled={saving || !available}>
                   <legend>How would you classify this event?</legend>
                   {Object.entries(labels).map(([value, text]) => (
                     <label

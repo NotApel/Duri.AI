@@ -1,32 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { API_URL } from "../services/api";
 import { fetchDetectionImages } from "../services/detectionApi";
-
-// Terima format backend (id/path/url/sequence/isSelected)
-// DAN format DB (image_id/image_path/sequence_number/is_selected).
-export function normalizeImages(rows, apiUrl) {
-  if (!Array.isArray(rows)) return [];
-
-  return rows
-    .map((row, index) => {
-      const imagePath =
-        row.url || row.path || row.image_path || row.image_url || "";
-      if (!imagePath) return null;
-
-      // URL penuh (Supabase Storage) guna terus, selain tu cantum dengan API_URL
-      const imageUrl = /^https?:\/\//.test(imagePath)
-        ? imagePath
-        : `${apiUrl.replace(/\/$/, "")}${imagePath.startsWith("/") ? "" : "/"}${imagePath}`;
-
-      return {
-        id: row.image_id ?? row.id ?? index + 1,
-        sequence: row.sequence_number ?? row.sequence ?? index + 1,
-        url: imageUrl,
-        isSelected: row.is_selected ?? row.isSelected ?? index === 0,
-      };
-    })
-    .filter(Boolean);
-}
+import {
+  normalizeImages,
+  savePhotos,
+  savedPhotos,
+} from "../services/offlineImages";
+import { currentFarmerId } from "../services/offlineStore";
 
 export default function DetectionImages({ event }) {
   const [result, setResult] = useState({
@@ -37,6 +16,8 @@ export default function DetectionImages({ event }) {
   const [attempt, setAttempt] = useState(0);
   const [selected, setSelected] = useState(0);
   const [broken, setBroken] = useState({});
+  // Photos saved on this phone, used if the online copy fails to load.
+  const [savedCopies, setSavedCopies] = useState({});
   const dialog = useRef(null);
 
   useEffect(() => {
@@ -61,9 +42,26 @@ export default function DetectionImages({ event }) {
             "Image access is temporarily unavailable. Please retry.",
           );
 
-        const images = normalizeImages(rows, API_URL);
-        if (!controller.signal.aborted)
+        const farmerId = currentFarmerId();
+        let images = normalizeImages(rows);
+        const saved = await savedPhotos(farmerId, event.id, images);
+        if (navigator.onLine === false) {
+          // Offline: show only the photos saved on this phone.
+          images = images
+            .filter((image) => saved[image.sequence])
+            .map((image) => ({ ...image, url: saved[image.sequence] }));
+          if (!images.length && rows.length)
+            throw new Error(
+              "You’re offline. The photos for this detection weren’t saved on this phone. Open it once with internet to keep them.",
+            );
+        } else {
+          // Online: keep a copy of every photo of a detection the farmer opens.
+          savePhotos(farmerId, event.id, images).catch(() => {});
+        }
+        if (!controller.signal.aborted) {
+          setSavedCopies(saved);
           setResult({ images, loading: false, error: "" });
+        }
       } catch (error) {
         if (!controller.signal.aborted)
           setResult({ images: [], loading: false, error: error.message });
@@ -73,7 +71,12 @@ export default function DetectionImages({ event }) {
     return () => controller.abort();
   }, [event.id, event.images, attempt]);
 
-  const image = result.images[selected] || result.images[0];
+  const shown = result.images[selected] || result.images[0];
+  const image =
+    shown && broken[shown.id] && savedCopies[shown.sequence]
+      ? { ...shown, url: savedCopies[shown.sequence], fromSaved: true }
+      : shown;
+  const imageBroken = image && broken[image.id] && !image.fromSaved;
 
   return (
     <section className="d-image-viewer" aria-label="Detection images">
@@ -106,7 +109,7 @@ export default function DetectionImages({ event }) {
       ) : (
         <>
           <figure>
-            {broken[image.id] ? (
+            {imageBroken ? (
               <div className="ui-notice" role="status">
                 <p>
                   This image could not be loaded. The image may be missing or
@@ -149,7 +152,7 @@ export default function DetectionImages({ event }) {
             ))}
             <button
               className="ui-button"
-              disabled={broken[image.id]}
+              disabled={imageBroken}
               onClick={() => dialog.current?.showModal()}
             >
               Enlarge image
