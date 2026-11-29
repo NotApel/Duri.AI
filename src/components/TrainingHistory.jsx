@@ -12,25 +12,34 @@ import {
 import { fetchTraining, retrain } from "../services/api";
 import { normalizeTraining } from "../services/trainingData";
 import { farmDate } from "../services/farmData";
+
 // Backend status values come from the ai_status table: idle, requested,
-// training, completed, failed. "Waiting for Retraining" is not a backend
-// status; it is shown when feedback is queued but no run has started yet.
-const workerLabels = {
-  idle: "No training run recorded yet.",
-  waiting: "Waiting for Retraining",
-  requested: "Retrain requested · waiting for the worker to start.",
-  training: "Training in progress.",
-  completed: "Last training run completed.",
-  failed: "Training script failed.",
-};
+// training, completed, failed.
 const ACTIVE_STATUSES = ["requested", "training"];
+
+// Next automatic run: Sunday 2:00 am Malaysia time = Saturday 18:00 UTC.
+// Keep in sync with the cron in .github/workflows/retrain-ai.yml.
+function nextScheduledRun(now = new Date()) {
+  const next = new Date(now);
+  next.setUTCHours(18, 0, 0, 0);
+  next.setUTCDate(next.getUTCDate() + ((6 - next.getUTCDay() + 7) % 7));
+  if (next <= now) next.setUTCDate(next.getUTCDate() + 7);
+  return next;
+}
+
+const shortDate = (value) =>
+  new Date(value).toLocaleDateString("en-MY", {
+    timeZone: "Asia/Kuala_Lumpur",
+    day: "numeric",
+    month: "short",
+  });
+
 export default function TrainingHistory() {
   const [result, setResult] = useState({
     stats: null,
     worker: null,
     lastRetrained: null,
     schedule: null,
-    waiting: false,
     available: false,
     loading: true,
     error: "",
@@ -50,9 +59,11 @@ export default function TrainingHistory() {
         setResult({
           stats,
           worker: data.worker || null,
-          lastRetrained: data.lastRetrained || null,
+          lastRetrained:
+            data.lastRetrained && Number.isFinite(Date.parse(data.lastRetrained))
+              ? data.lastRetrained
+              : null,
           schedule: data.weekly_schedule || null,
-          waiting: data.waiting_for_retrain === true,
           available: data.retraining_available === true,
           loading: false,
           error: "",
@@ -76,7 +87,7 @@ export default function TrainingHistory() {
   const processing = ACTIVE_STATUSES.includes(result.worker?.status);
   useEffect(() => {
     if (!processing) return;
-    const timer = setInterval(loadStats, 3000);
+    const timer = setInterval(loadStats, 5000);
     return () => clearInterval(timer);
   }, [processing, loadStats]);
   async function handleRetrain() {
@@ -86,154 +97,232 @@ export default function TrainingHistory() {
     setMessage("");
     try {
       const response = await retrain();
-      setMessage(response.message);
+      setMessage(response.message || "Training started.");
       await loadStats();
     } catch (error) {
-      setMessage("");
       setResult((previous) => ({ ...previous, error: error.message }));
     } finally {
       pending.current = false;
       setSubmitting(false);
     }
   }
-  const { stats, worker, waiting, error } = result;
-  // "Waiting for Retraining" only applies when nothing is already running.
-  const statusKey = !processing && waiting ? "waiting" : worker?.status;
-  const statusLabel = workerLabels[statusKey] || "Training worker status unavailable.";
+
   if (result.loading)
     return (
       <p className="ui-notice" role="status">
         Loading training history…
       </p>
     );
+
+  const { stats, worker, error } = result;
+  const schedule = result.schedule || "every Sunday at 2:00 am";
+  const progress = Number.isFinite(worker?.progress)
+    ? Math.min(100, Math.max(0, worker.progress))
+    : null;
+  const waitingCount = stats?.pendingTraining;
+  const history = (stats?.evaluations || []).map((item) => ({
+    ...item,
+    label: shortDate(item.evaluated_at),
+  }));
+
   return (
     <div className="ui-page training-page">
       <header className="ui-page-header">
         <div>
           <h1>AI Training History</h1>
           <p className="ui-muted mt-2">
-            Farmer feedback, training worker status and recorded model
-            evaluations.
+            See how your feedback makes the Duri.AI model smarter over time.
           </p>
         </div>
-        <div className="ui-actions">
-          <button className="ui-button" onClick={loadStats}>
-            Refresh training status
-          </button>
+        <div className="training-action">
           <button
             className="ui-button primary"
             onClick={handleRetrain}
-            disabled={
-              submitting || processing || !result.available || Boolean(error)
-            }
+            disabled={submitting || processing || !result.available}
           >
-            <RefreshCw size={18} aria-hidden="true" />
+            <RefreshCw
+              size={18}
+              aria-hidden="true"
+              className={processing ? "training-spin" : undefined}
+            />
             {submitting
               ? "Starting…"
               : processing
                 ? "Training in progress…"
-                : "Force Retrain Now"}
+                : "Retrain Now"}
           </button>
+          <p className="ui-muted">
+            The AI retrains automatically <strong>{schedule}</strong>{" "}
+            (Malaysia time). Tap to update it now.
+          </p>
         </div>
       </header>
-      <p className="ui-notice">
-        {result.schedule
-          ? `The AI automatically retrains every Sunday (${result.schedule}). Click to force an immediate update.`
-          : "The AI automatically retrains every Sunday. Click to force an immediate update."}
-      </p>
+
       {error && (
         <p className="ui-notice ui-error" role="alert">
-          {error} {stats ? "Displayed data may be stale." : ""}{" "}
+          {error}{" "}
           <button className="ui-button" onClick={loadStats}>
             Try again
           </button>
         </p>
       )}
-      {message && (
+      {message && !processing && (
         <p className="ui-notice" role="status">
           {message}
         </p>
       )}
-      {!result.available && !error && (
-        <p className="ui-notice">
-          Retraining is unavailable until the backend training executable and
-          script are configured.
-        </p>
+
+      {processing && (
+        <section className="ui-panel training-live" aria-live="polite">
+          <h2>
+            <RefreshCw size={20} aria-hidden="true" className="training-spin" />
+            Training in progress
+          </h2>
+          <p>{worker?.message || "Getting ready to train…"}</p>
+          {progress !== null && (
+            <div
+              className="training-bar"
+              role="progressbar"
+              aria-label="Training progress"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={progress}
+            >
+              <span style={{ width: `${progress}%` }} />
+            </div>
+          )}
+          <dl className="farm-facts">
+            {worker?.started_at && (
+              <div>
+                <dt>Started</dt>
+                <dd>{farmDate(worker.started_at)}</dd>
+              </div>
+            )}
+            <div>
+              <dt>Last update</dt>
+              <dd>{farmDate(worker?.updated_at)}</dd>
+            </div>
+          </dl>
+          <p className="ui-muted">
+            This usually takes 5–15 minutes. You can leave this page; training
+            keeps going.
+          </p>
+        </section>
       )}
-      <dl className="ui-summary mt-4">
+
+      <dl className="ui-summary">
         <div>
-          <dt>Submitted feedback</dt>
-          <dd>{stats?.totalCorrections ?? "Unavailable"}</dd>
+          <dt>Feedback given</dt>
+          <dd>{stats?.totalCorrections ?? "—"}</dd>
         </div>
         <div>
-          <dt>Queued feedback records</dt>
-          <dd>{stats?.pendingTraining ?? "Unavailable"}</dd>
+          <dt>Waiting for next training</dt>
+          <dd>{waitingCount ?? "—"}</dd>
         </div>
         <div>
-          <dt>Current AI Accuracy</dt>
+          <dt>Current AI accuracy</dt>
           <dd>
             {stats?.accuracy !== null && stats?.accuracy !== undefined
               ? `${stats.accuracy}%`
-              : "Unavailable"}
+              : "Not trained yet"}
           </dd>
-          <p className="ui-muted" style={{ marginTop: "0.25rem" }}>
-            Validation accuracy measured right after the model's most recent
-            retraining run.
-          </p>
         </div>
         <div>
-          <dt>Last AI training</dt>
-          <dd>{result.lastRetrained || "Not yet retrained"}</dd>
+          <dt>Last trained</dt>
+          <dd className="training-date">
+            {result.lastRetrained
+              ? farmDate(result.lastRetrained)
+              : "Not trained yet"}
+          </dd>
         </div>
       </dl>
-      <section className="ui-panel mt-6">
+
+      <section className="ui-panel">
         <h2>
-          <TrendingUp size={20} aria-hidden="true" /> Model evaluation history
+          <TrendingUp size={20} aria-hidden="true" /> AI accuracy over time
         </h2>
-        {stats?.evaluations.length ? (
-          <div style={{ height: "300px", width: "100%" }}>
+        <p className="ui-muted mt-2">
+          Each point is one training run, tested on photos the AI did not learn
+          from.
+        </p>
+        {history.length ? (
+          <div className="training-chart">
             <ResponsiveContainer>
-              <LineChart data={stats.evaluations}>
+              <LineChart
+                data={history}
+                margin={{ top: 12, right: 16, bottom: 0, left: -12 }}
+              >
                 <CartesianGrid stroke="#b6b265" strokeDasharray="3 3" />
-                <XAxis dataKey="model_version" stroke="#37583a" fontSize={12} />
-                <YAxis domain={[0, 100]} stroke="#37583a" fontSize={12} />
-                <Tooltip />
+                <XAxis dataKey="label" stroke="#37583a" fontSize={12} />
+                <YAxis
+                  domain={[0, 100]}
+                  stroke="#37583a"
+                  fontSize={12}
+                  unit="%"
+                />
+                <Tooltip
+                  formatter={(value) => [`${value}%`, "Accuracy"]}
+                  labelFormatter={(_, items) =>
+                    items?.[0]
+                      ? `Trained ${farmDate(items[0].payload.evaluated_at)} · tested on ${items[0].payload.sample_count} photos`
+                      : ""
+                  }
+                />
                 <Line
                   dataKey="accuracy"
-                  name="Accuracy (%)"
+                  name="Accuracy"
                   stroke="#37583a"
-                  dot={{ r: 4, fill: "#ffdc83" }}
+                  strokeWidth={2}
+                  dot={{ r: 5, fill: "#ffdc83", stroke: "#37583a" }}
                   isAnimationActive={false}
                 />
               </LineChart>
             </ResponsiveContainer>
           </div>
         ) : (
-          <p className="ui-notice">
-            No evaluated model results are available. Accuracy requires a
-            recorded model version, evaluation date and test sample count.
+          <p className="ui-notice mt-4">
+            No training runs yet. After the first training, its accuracy will
+            show here, and each new run adds a point.
           </p>
         )}
       </section>
-      <section className="ui-panel mt-6">
-        <h2>Model Status</h2>
-        <p role="status" className="mt-2">
-          {statusLabel}
-        </p>
-        {worker?.message && (
-          <p className="ui-muted mt-2">{worker.message}</p>
-        )}
-        {worker?.status === "failed" && worker?.message && (
-          <p className="ui-notice ui-error" role="alert">
-            {worker.message}
+
+      <section className="ui-panel">
+        <h2>
+          <RefreshCw size={20} aria-hidden="true" /> Model status
+        </h2>
+        <dl className="farm-facts mt-2">
+          <div>
+            <dt>Last trained</dt>
+            <dd>
+              {result.lastRetrained
+                ? farmDate(result.lastRetrained)
+                : "Not trained yet"}
+            </dd>
+          </div>
+          <div>
+            <dt>Next automatic training</dt>
+            <dd>{farmDate(nextScheduledRun())}</dd>
+          </div>
+          <div>
+            <dt>Feedback</dt>
+            <dd>
+              {waitingCount
+                ? `${waitingCount} feedback waiting for the next training.`
+                : "All feedback has been used for training."}
+            </dd>
+          </div>
+        </dl>
+        {worker?.status === "failed" && (
+          <p className="ui-notice ui-error mt-4" role="alert">
+            Last training didn’t finish:{" "}
+            {worker.message || "please try again later."}
+            {worker.updated_at ? ` (${farmDate(worker.updated_at)})` : ""}
           </p>
         )}
-        <p className="mt-2">Last updated: {farmDate(worker?.updated_at)}</p>
-        <p className="ui-muted mt-2">
-          Worker status is reset when the backend restarts. Queued feedback
-          remains pending until a verified training pipeline records its
-          processing. Model deployment to devices is unverified.
-        </p>
+        {worker?.status === "completed" && worker.message && (
+          <p className="ui-muted mt-4">{worker.message}</p>
+        )}
       </section>
     </div>
   );

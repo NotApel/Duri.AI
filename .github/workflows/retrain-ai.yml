@@ -3,9 +3,10 @@ name: Duri.AI Retraining Pipeline
 on:
   workflow_dispatch:
   schedule:
-    # Every Sunday at 00:00 UTC. Matches the schedule shown on the
-    # Training History page (weekly_schedule in trainingRoutes.js).
-    - cron: '0 0 * * 0'
+    # Every Sunday at 2:00 am Malaysia time (= Saturday 18:00 UTC; GitHub
+    # cron is always UTC). Matches TRAINING_SCHEDULE in trainingRoutes.js.
+    # GitHub may start scheduled runs a few minutes late.
+    - cron: '0 18 * * 6'
 
 jobs:
   train:

@@ -34,6 +34,32 @@ def update_db(status, message, progress=0, model_url=None, accuracy=None):
     
     supabase.table("ai_status").update(data).eq("id", ROW_ID).execute()
 
+# Each run is also recorded in ai_training_run (migration 007) so the app can
+# show when it started/finished and the accuracy history. Recording is best
+# effort: a missing table must not stop the training itself.
+RUN_ID = None
+TRIGGER = "manual" if os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch" else "scheduled"
+
+
+def start_run():
+    global RUN_ID
+    try:
+        rows = supabase.table("ai_training_run").insert({"trigger": TRIGGER}).execute().data
+        RUN_ID = rows[0]["run_id"] if rows else None
+    except Exception as error:
+        print(f"Could not record the training run: {error}")
+
+
+def finish_run(**fields):
+    if RUN_ID is None:
+        return
+    fields["finished_at"] = datetime.datetime.now(datetime.timezone.utc).isoformat()
+    try:
+        supabase.table("ai_training_run").update(fields).eq("run_id", RUN_ID).execute()
+    except Exception as error:
+        print(f"Could not update the training run: {error}")
+
+
 def download_folder_from_supabase(bucket_name, remote_folder, local_folder):
     os.makedirs(local_folder, exist_ok=True)
     print(f"Downloading {remote_folder}...")
@@ -160,12 +186,13 @@ MIN_DEPLOY_ACCURACY = float(os.environ.get("MIN_DEPLOY_ACCURACY", "80"))
 # 2. MULA PROSES
 # ============================================================
 try:
-    update_db("training", "Downloading dataset...", 5)
+    start_run()
+    update_db("training", "Collecting training photos…", 5)
     
     if os.path.exists(LOCAL_DATASET_DIR): shutil.rmtree(LOCAL_DATASET_DIR)
     download_folder_from_supabase("durian-dataset", "durian", LOCAL_DURIAN_DIR)
     download_folder_from_supabase("durian-dataset", "not-durian", LOCAL_NOT_DURIAN_DIR)
-    update_db("training", "Adding farmer-labelled detections...", 10)
+    update_db("training", "Adding photos from farmer feedback…", 10)
     _, used_feedback_ids = add_feedback_images()
 
     # A model cannot learn a class it barely saw, and very small datasets
@@ -177,9 +204,9 @@ try:
     MIN_PER_CLASS = 30
     if durian_count < MIN_PER_CLASS or not_durian_count < MIN_PER_CLASS:
         raise ValueError(
-            f"Not enough images to train reliably (durian={durian_count}, "
-            f"not_durian={not_durian_count}, need at least {MIN_PER_CLASS} each). "
-            "Add more labelled images to the durian-dataset bucket."
+            f"Not enough photos to train yet: {durian_count} durian and "
+            f"{not_durian_count} not-durian photos, at least {MIN_PER_CLASS} of each needed. "
+            "Add more photos and try again."
         )
     imbalance_ratio = max(durian_count, not_durian_count) / max(1, min(durian_count, not_durian_count))
     if imbalance_ratio > 3:
@@ -188,7 +215,7 @@ try:
             "The model may lean toward the larger class."
         )
 
-    update_db("training", "Starting AI training...", 20)
+    update_db("training", "Getting ready to learn…", 20)
     
     IMG_SIZE = (128, 128) 
     BATCH_SIZE = 8
@@ -204,6 +231,7 @@ try:
         LOCAL_DATASET_DIR, validation_split=0.2, subset="validation",
         seed=123, image_size=IMG_SIZE, batch_size=BATCH_SIZE
     )
+    validation_count = len(val_ds.file_paths)
     # Keras assigns class indices alphabetically (durian=0, not_durian=1);
     # infer.py relies on this order to read the sigmoid output correctly.
     print(f"Class order: {train_ds.class_names}")
@@ -236,7 +264,7 @@ try:
     model.compile(optimizer=tf.keras.optimizers.Adam(learning_rate=0.0001),
                   loss='binary_crossentropy', metrics=['accuracy'])
 
-    update_db("training", "Training model (stage 1/2)...", 40)
+    update_db("training", "Learning from the photos (step 1 of 2)…", 40)
     early_stop = tf.keras.callbacks.EarlyStopping(
         monitor="val_accuracy", patience=5, restore_best_weights=True
     )
@@ -247,7 +275,7 @@ try:
     # Stage 2: unfreeze the top of MobileNetV2 and fine-tune at a lower
     # learning rate. This adapts the pretrained features to durians
     # specifically instead of relying only on the new classifier head.
-    update_db("training", "Training model (stage 2/2, fine-tuning)...", 65)
+    update_db("training", "Fine-tuning (step 2 of 2)…", 65)
     base_model.trainable = True
     for layer in base_model.layers[:-30]:
         layer.trainable = False
@@ -267,11 +295,10 @@ try:
     print(f"Final Accuracy (deployed model, re-evaluated): {final_accuracy:.2f}%")
     if final_accuracy < MIN_DEPLOY_ACCURACY:
         raise ValueError(
-            f"Validation accuracy {final_accuracy:.2f}% is below the "
-            f"{MIN_DEPLOY_ACCURACY:.0f}% minimum, so this model was not published. "
-            "The current model stays in use. Add more (and more varied) labelled images."
+            f"The new AI scored {final_accuracy:.1f}%, below the {MIN_DEPLOY_ACCURACY:.0f}% needed, "
+            "so the current AI is still in use. Add more varied photos and try again."
         )
-    update_db("training", f"Training complete ({final_accuracy:.2f}%). Exporting TFLite...", 85)
+    update_db("training", f"Learning done ({final_accuracy:.1f}%). Saving the new AI…", 85)
 
     converter = tf.lite.TFLiteConverter.from_keras_model(model)
     converter.optimizations = [tf.lite.Optimize.DEFAULT]
@@ -304,10 +331,22 @@ try:
 
     model_url = supabase.storage.from_("durian-dataset").get_public_url(model_object)
     mark_feedback_used(used_feedback_ids)
-    update_db("completed", f"Model {version} published. The backend switches to it within about 10 minutes.", 100, model_url, final_accuracy)
+    update_db("completed", "Training finished. The new AI will be in use within about 10 minutes.", 100, model_url, final_accuracy)
+    finish_run(
+        status="completed",
+        accuracy=round(final_accuracy, 2),
+        durian_images=len(os.listdir(LOCAL_DURIAN_DIR)),
+        not_durian_images=len(os.listdir(LOCAL_NOT_DURIAN_DIR)),
+        validation_images=validation_count,
+        model_version=version,
+        model_url=model_url,
+        message="Training finished.",
+    )
     print("Done.")
 
 except Exception as e:
     print(f"Error: {e}")
-    update_db("failed", f"Failed to retrain the model: {str(e)}", 0)
+    friendly = str(e) if isinstance(e, ValueError) else "Training stopped because of a technical problem. Please try again later."
+    update_db("failed", friendly, 0)
+    finish_run(status="failed", message=friendly)
     exit(1) # Bagi tahu GitHub Actions yang proses ni gagal

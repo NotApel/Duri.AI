@@ -3,6 +3,16 @@ const rateLimit = require("express-rate-limit");
 const { route, fail } = require("./apiHelpers");
 const { createClient } = require("@supabase/supabase-js");
 
+// Shown to farmers; keep in sync with the cron in .github/workflows/retrain-ai.yml.
+const TRAINING_SCHEDULE = "every Sunday at 2:00 am";
+// A run that has not reported progress for this long is treated as stopped,
+// so a GitHub job that died silently cannot block the Retrain button forever.
+const STALE_RUN_MS = 3 * 60 * 60 * 1000;
+const isActive = (row) =>
+  Boolean(row) &&
+  ["requested", "training"].includes(row.status) &&
+  Date.now() - Date.parse(row.updated_at || 0) < STALE_RUN_MS;
+
 function createTrainingRoutes(pool, authenticate) {
   const router = Router();
 
@@ -41,17 +51,43 @@ function createTrainingRoutes(pool, authenticate) {
       let lastRetrained = null;
       let statusMessage = null;
       let statusUpdatedAt = null;
+      let progress = null;
+      let runs = [];
 
       if (supabase) {
         const { data } = await supabase.from('ai_status').select('*').eq('id', 1).single();
         if (data) {
-          cloudStatus = data.status;
+          // A run that stopped reporting is shown as stopped, not "in progress".
+          cloudStatus =
+            ["requested", "training"].includes(data.status) && !isActive(data)
+              ? "failed"
+              : data.status;
           currentAccuracy = data.accuracy;
           lastRetrained = data.last_retrained;
-          statusMessage = data.message || null;
+          statusMessage =
+            cloudStatus === "failed" && data.status !== "failed"
+              ? "The last training did not finish. You can start it again."
+              : data.message || null;
           statusUpdatedAt = data.updated_at || null;
+          progress = Number.isFinite(Number(data.progress)) ? Number(data.progress) : null;
         }
+        // Run history (migration 007). Missing table → empty history.
+        const history = await supabase
+          .from('ai_training_run')
+          .select('run_id,started_at,finished_at,status,trigger,accuracy,validation_images,model_version')
+          .order('started_at', { ascending: false })
+          .limit(20);
+        if (!history.error) runs = history.data || [];
       }
+      const latestRun = runs[0] || null;
+      const evaluations = runs
+        .filter((run) => run.status === 'completed' && run.accuracy !== null && run.finished_at)
+        .map((run) => ({
+          model_version: run.model_version || String(run.run_id),
+          evaluated_at: run.finished_at,
+          sample_count: run.validation_images,
+          accuracy: Number(run.accuracy),
+        }));
 
       const pendingCount = pending.rows[0].count;
       // The farmer has queued feedback but no retrain is running or requested yet.
@@ -61,19 +97,23 @@ function createTrainingRoutes(pool, authenticate) {
         totalCorrections: corrections.rows[0].count,
         farmerPoints: points.rows[0].count,
         pendingTraining: pendingCount,
-        evaluations: [],
+        evaluations,
         currentAccuracy: (currentAccuracy !== null && currentAccuracy !== undefined) ? `${Number(currentAccuracy).toFixed(2)}%` : 'Unavailable',
-        accuracyHistory: [], 
-        lastRetrained: lastRetrained ? new Date(lastRetrained).toLocaleDateString() : 'Not yet retrained',
+        // ISO timestamps; the app formats them in Malaysia time.
+        lastRetrained: lastRetrained || null,
         retraining_available: true,
         waiting_for_retrain: waitingForRetrain,
         worker: {
           status: cloudStatus,
           message: statusMessage,
           updated_at: statusUpdatedAt,
+          progress,
+          started_at:
+            latestRun && ["requested", "training"].includes(cloudStatus)
+              ? latestRun.started_at
+              : null,
         },
-        weekly_schedule: "Every Sunday at 00:00 UTC",
-        evaluation_note: "Training is securely handled via GitHub Actions & Supabase Storage.",
+        weekly_schedule: TRAINING_SCHEDULE,
       });
     })
   );
@@ -94,7 +134,7 @@ function createTrainingRoutes(pool, authenticate) {
     windowMs: 24 * 60 * 60 * 1000,
     limit: 10,
     keyGenerator: (req) => req.farmer.id,
-    message: { error: "Daily retrain limit reached." },
+    message: { error: "You can start training up to 10 times a day. Please try again tomorrow." },
   });
 
   router.post(
@@ -104,9 +144,9 @@ function createTrainingRoutes(pool, authenticate) {
     route(async (req, res) => {
       if (!supabase) return fail(503, "Supabase is not configured.");
 
-      const { data: current } = await supabase.from('ai_status').select('status').eq('id', 1).single();
-      if (current && (current.status === 'requested' || current.status === 'training')) {
-        return fail(409, "Retraining is already running or has been requested.");
+      const { data: current } = await supabase.from('ai_status').select('status,updated_at').eq('id', 1).single();
+      if (isActive(current)) {
+        return fail(409, "The AI is already training. Please wait for it to finish.");
       }
 
       // Update status di Supabase
@@ -114,13 +154,16 @@ function createTrainingRoutes(pool, authenticate) {
         .from('ai_status')
         .update({ 
           status: 'requested', 
-          message: 'Sending request to GitHub Actions...',
+          message: 'Starting training…',
           progress: 0,
           updated_at: new Date().toISOString()
         })
         .eq('id', 1);
 
-      if (error) return fail(500, "Failed to update Supabase: " + error.message);
+      if (error) {
+        console.error("Retrain status update failed:", error.message);
+        return fail(500, "Training couldn't be started. Please try again later.");
+      }
 
       // Tembak API GitHub Actions
       try {
@@ -146,11 +189,18 @@ function createTrainingRoutes(pool, authenticate) {
           throw new Error(`GitHub API error: ${ghRes.status} - ${errorData.message || 'Unknown'}`);
         }
 
-        res.status(202).json({ message: "Request sent to GitHub Actions." });
+        res.status(202).json({ message: "Training started. It usually takes 5–15 minutes." });
       } catch (err) {
         console.error("GitHub Trigger Error:", err.message);
-        await supabase.from('ai_status').update({ status: 'failed', message: 'Failed to trigger GitHub Actions.' }).eq('id', 1);
-        return fail(500, "Failed to trigger GitHub Actions: " + err.message);
+        await supabase
+          .from('ai_status')
+          .update({
+            status: 'failed',
+            message: "Training couldn't be started. Please try again later.",
+            updated_at: new Date().toISOString(),
+          })
+          .eq('id', 1);
+        return fail(500, "Training couldn't be started. Please try again later.");
       }
     })
   );
