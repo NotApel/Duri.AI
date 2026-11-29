@@ -211,7 +211,7 @@ export default function NodeManagement() {
             </caption>
             <thead>
               <tr>
-                {["Node", "Location", "Battery"].map((text) => (
+                {["Node", "Location"].map((text) => (
                   <th scope="col" key={text}>
                     {text}
                   </th>
@@ -239,11 +239,6 @@ export default function NodeManagement() {
                     {nodeLocation(node.latitude, node.longitude)
                       ? "Pinned"
                       : "Not set"}
-                  </td>
-                  <td>
-                    {node.battery_level == null
-                      ? "Unavailable"
-                      : `${node.battery_level}%`}
                   </td>
                 </tr>
               ))}
@@ -399,12 +394,6 @@ export default function NodeManagement() {
                 Close details
               </button>
             </div>
-            {mode === "backend" && (
-              <p className="ui-muted">
-                Battery is a read-only device report. Editing configuration
-                does not change a device’s measured status.
-              </p>
-            )}
           </section>
         )
       )}

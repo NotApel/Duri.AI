@@ -49,7 +49,7 @@ export default function FarmManagement({ page }) {
         <p className="ui-notice">
           {mode === "simulation"
             ? "Practice mode · saved only on this device. No real sensors are used. Detections and Harvest Logs always show your real orchard."
-            : "Your real orchard. Sensor status, battery and locations come from your devices."}
+            : "Your real orchard. Sensor status and locations come from your devices or the pins you set."}
         </p>
         {mode === "simulation" && (
           <button
