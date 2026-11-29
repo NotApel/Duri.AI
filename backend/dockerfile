@@ -1,15 +1,16 @@
-# 1. Guna image Node.js sebagai asas (untuk backend kau)
-# Tukar baris ini
-FROM node:20-bookworm-slim
-
-# 2. Install Python dan dependensi sistem
+# 1. Pastikan python3-venv dipasang (jika belum ada dalam apt-get)
 RUN apt-get update && apt-get install -y \
     python3 \
     python3-pip \
+    python3-venv \
     && rm -rf /var/lib/apt/lists/*
 
-# 3. Set working directory
-WORKDIR /app
+# 2. Tambah --break-system-packages pada kedua-dua arahan pip3
+RUN pip3 install --upgrade pip --break-system-packages
+
+# 3. Salin dan pasang keperluan projek
+COPY requirements.txt ./
+RUN pip3 install --no-cache-dir -r requirements.txt --break-system-packages
 
 # 4. Copy file package.json dan install dependensi Node.js
 COPY package*.json ./
