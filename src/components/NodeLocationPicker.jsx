@@ -7,6 +7,7 @@ import {
   useMapEvents,
 } from "react-leaflet";
 import { Crosshair, Layers, X } from "lucide-react";
+import { MAP_TILES as tiles, MAP_MAX_ZOOM } from "../services/mapTiles";
 import "leaflet/dist/leaflet.css";
 
 // Where to start the map when the node has no pin yet: another pinned node in
@@ -14,19 +15,6 @@ import "leaflet/dist/leaflet.css";
 const MALAYSIA = { center: [4.2, 102.0], zoom: 6 };
 const GOOD_GPS_METRES = 30;
 
-const tiles = {
-  satellite: {
-    label: "Satellite",
-    url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
-    attribution: "Imagery &copy; Esri",
-  },
-  map: {
-    label: "Map",
-    url: "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",
-    attribution:
-      '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
-  },
-};
 
 function TapToPin({ onPick }) {
   useMapEvents({
@@ -155,7 +143,7 @@ export default function NodeLocationPicker({ value, onChange, fallback }) {
         <MapContainer
           center={start.center}
           zoom={start.zoom}
-          maxZoom={19}
+          maxZoom={MAP_MAX_ZOOM}
           style={{ height: "100%", width: "100%" }}
           scrollWheelZoom={false}
         >
@@ -163,7 +151,7 @@ export default function NodeLocationPicker({ value, onChange, fallback }) {
             key={layer}
             url={tiles[layer].url}
             attribution={tiles[layer].attribution}
-            maxZoom={19}
+            maxZoom={MAP_MAX_ZOOM}
           />
           <TapToPin onPick={pick} />
           <FollowPin pin={value} token={gps.token} />

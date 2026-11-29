@@ -11,6 +11,8 @@ import { fetchMapNodes } from "../services/farmApi";
 import { nodeLocation } from "../services/nodeLocation";
 import { farmDate } from "../services/farmData";
 import Detections from "./Detections";
+import { Layers } from "lucide-react";
+import { MAP_TILES, MAP_MAX_ZOOM } from "../services/mapTiles";
 import "leaflet/dist/leaflet.css";
 function FitNodes({ nodes }) {
   const map = useMap();
@@ -25,6 +27,7 @@ function FitNodes({ nodes }) {
 export default function OrchardMap() {
   const { eventId } = useParams();
   const [attempt, setAttempt] = useState(0);
+  const [layer, setLayer] = useState("satellite");
   const [result, setResult] = useState({
     nodes: [],
     loading: true,
@@ -81,6 +84,15 @@ export default function OrchardMap() {
             >
               Refresh node locations
             </button>
+            <button
+              className="ui-button orchard-layer-toggle"
+              onClick={() =>
+                setLayer(layer === "satellite" ? "map" : "satellite")
+              }
+            >
+              <Layers size={18} aria-hidden="true" />
+              {layer === "satellite" ? "Show map" : "Show satellite"}
+            </button>
           </div>
           {result.loading && (
             <p className="ui-notice" role="status">
@@ -100,20 +112,23 @@ export default function OrchardMap() {
             </p>
           )}
           <p className="ui-notice">
-            Pins show the latest location reported by each node, not an exact
-            fallen-fruit position. Map tiles require internet access.
+            Pins show where each sensor is, not the exact fallen fruit. The
+            map needs an internet connection.
           </p>
           {located.length > 0 ? (
             <div className="orchard-map-canvas">
               <MapContainer
                 center={located[0].position}
                 zoom={17}
+                maxZoom={MAP_MAX_ZOOM}
                 style={{ height: "100%", width: "100%" }}
                 scrollWheelZoom={false}
               >
                 <TileLayer
-                  attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-                  url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+                  key={layer}
+                  url={MAP_TILES[layer].url}
+                  attribution={MAP_TILES[layer].attribution}
+                  maxZoom={MAP_MAX_ZOOM}
                 />
                 <FitNodes nodes={located} />
                 {located.map((node) => (
