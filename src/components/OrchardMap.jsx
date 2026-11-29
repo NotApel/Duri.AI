@@ -130,11 +130,14 @@ export default function OrchardMap() {
                     <Popup>
                       <strong>{node.node_name}</strong>
                       <p>
-                        {node.plot_name} ·{" "}
-                        {node.is_active ? node.status : "Disabled"}
+                        {node.plot_name}
+                        {node.is_active ? "" : " · Disabled"}
                       </p>
                       <p>
-                        Location reported {farmDate(node.location_recorded_at)}
+                        {node.location_source === "FARMER"
+                          ? "Pinned by you"
+                          : "Location sent by the device"}{" "}
+                        {farmDate(node.location_recorded_at)}
                       </p>
                       <Link to="/nodes">Manage nodes</Link>
                     </Popup>
