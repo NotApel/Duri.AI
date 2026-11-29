@@ -164,15 +164,20 @@ export default function OrchardMap() {
             !result.loading &&
             !result.error && (
               <p className="farm-empty" role="status">
-                No node locations have been reported. The map will appear when a
-                configured device supplies coordinates.
+                No sensors on the map yet. Go to{" "}
+                <Link className="ui-text-link" to="/nodes">
+                  Node Status
+                </Link>
+                , choose a sensor and tap <strong>Edit node</strong> to pin
+                where it is.
               </p>
             )
           )}
           {result.loaded && (
             <p className="ui-muted">
-              {located.length} located nodes ·{" "}
-              {result.nodes.length - located.length} nodes without coordinates
+              {located.length} of {result.nodes.length} sensors on the map
+              {result.nodes.length > located.length &&
+                ` · ${result.nodes.length - located.length} still need a location pin`}
             </p>
           )}
         </section>

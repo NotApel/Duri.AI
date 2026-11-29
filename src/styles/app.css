@@ -771,3 +771,15 @@ h3 {
 .node-count-detail {
   margin: 2px 0 0;
 }
+
+/* Orchard map toolbar: equal buttons, evenly spaced */
+.map-panel > .ui-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.map-panel > .ui-actions > .ui-button {
+  margin: 0;
+  height: 44px;
+}
