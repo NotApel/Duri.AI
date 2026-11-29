@@ -40,12 +40,17 @@ def load_interpreter():
         urllib.request.urlretrieve(MODEL_URL, MODEL_PATH)
     if not os.path.exists(MODEL_PATH):
         raise RuntimeError(f"Model file not found: {MODEL_PATH}")
+    # tflite-runtime 2.14 can't load this model (FULLY_CONNECTED v12),
+    # so use LiteRT (ai-edge-litert) first.
     try:
-        from tflite_runtime.interpreter import Interpreter
+        from ai_edge_litert.interpreter import Interpreter
     except ImportError:
-        import tensorflow as tf
+        try:
+            from tflite_runtime.interpreter import Interpreter
+        except ImportError:
+            import tensorflow as tf
 
-        Interpreter = tf.lite.Interpreter
+            Interpreter = tf.lite.Interpreter
     interpreter = Interpreter(model_path=MODEL_PATH)
     interpreter.allocate_tensors()
     return interpreter

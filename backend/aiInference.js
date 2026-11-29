@@ -1,8 +1,7 @@
 const { spawn } = require("node:child_process");
 const path = require("node:path");
 
-const PYTHON =
-  process.env.PYTHON_BIN || (process.platform === "win32" ? "python" : "python3");
+const PYTHON = process.env.PYTHON_BIN || "/opt/venv/bin/python3";
 const fs = require("node:fs");
 // infer.py may sit next to this file or in an ai/ folder (next to the model).
 const SCRIPT_CANDIDATES = [
