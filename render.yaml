@@ -3,7 +3,7 @@
 services:
   - type: web
     name: duri-ai-backend
-    runtime: node
+    runtime: docker
     plan: starter
     branch: main
     rootDir: backend
