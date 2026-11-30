@@ -775,47 +775,82 @@ app.post('/api/upload-event', deviceAuth, upload.array('images', 5), async (req,
 // ============================================================
 // TEST PUSH NOTIFICATION ENDPOINT
 // ============================================================
+// Sends a test notification to EVERY device this farmer enabled alerts on
+// (only registrations whose login is still valid, like real alerts), and
+// reports the result per device. Registrations the push service says are gone
+// (404/410) are removed.
 app.post("/api/test-push", auth, async (req, res) => {
   try {
-    const subResult = await pool.query(
-      "SELECT * FROM push_subscription WHERE farmer_id = $1 LIMIT 1",
-      [req.farmer.id]
+    if (!push.enabled)
+      return res
+        .status(503)
+        .json({ error: "Push notifications are not configured on the server." });
+    const { rows } = await pool.query(
+      `SELECT s.subscription_id, s.endpoint, s.p256dh, s.auth, s.vapid_public_key, s.created_at
+         FROM push_subscription s
+         JOIN farmer_session fs ON fs.token_hash=s.session_token_hash AND fs.farmer_id=s.farmer_id
+        WHERE s.farmer_id=$1 AND fs.expires_at>NOW()
+        ORDER BY s.created_at DESC`,
+      [req.farmer.id],
     );
-
-    if (subResult.rows.length === 0) {
-      return res.status(404).json({ error: "No devices are subscribed to push notifications for this account." });
-    }
-
-    const sub = subResult.rows[0];
-
+    if (!rows.length)
+      return res.status(404).json({
+        error:
+          "No device has alerts turned on for this login. Open Settings → Enable harvest alerts on each device.",
+      });
     const webPush = require("web-push");
-    const pushPayload = JSON.stringify({
-      title: "Duri.AI test!",
-      body: "Success! Your pop-up notifications are working perfectly.",
-      url: "/map",
+    const payload = JSON.stringify({
+      title: "Duri.AI test",
+      body: "Notifications are working on this device.",
+      farmer_id: String(req.farmer.id), // the service worker only shows the signed-in farmer's alerts
+      url: "/notifications",
     });
-
-    const pushOptions = {
-      vapidDetails: {
-        subject: process.env.VAPID_SUBJECT,
-        publicKey: process.env.VAPID_PUBLIC_KEY,
-        privateKey: process.env.VAPID_PRIVATE_KEY,
-      },
-    };
-
-    await webPush.sendNotification(
-      {
-        endpoint: sub.endpoint,
-        keys: { p256dh: sub.p256dh, auth: sub.auth },
-      },
-      pushPayload,
-      pushOptions
-    );
-
-    res.json({ success: true, message: "Test notification sent to your web browser successfully!" });
+    const devices = [];
+    for (const sub of rows) {
+      const device = `${new URL(sub.endpoint).hostname} …${sub.endpoint.slice(-8)}`;
+      if (sub.vapid_public_key !== push.publicKey) {
+        devices.push({ device, ok: false, reason: "Registered with old push keys. Turn alerts off and on again on this device." });
+        continue;
+      }
+      try {
+        const result = await webPush.sendNotification(
+          { endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } },
+          payload,
+          {
+            TTL: 60,
+            vapidDetails: {
+              subject: push.subject,
+              publicKey: push.publicKey,
+              privateKey: push.privateKey,
+            },
+          },
+        );
+        devices.push({ device, ok: true, status: result.statusCode });
+      } catch (error) {
+        const status = error.statusCode || null;
+        if (status === 404 || status === 410)
+          await pool.query("DELETE FROM push_subscription WHERE subscription_id=$1", [sub.subscription_id]);
+        devices.push({
+          device,
+          ok: false,
+          status,
+          reason:
+            status === 404 || status === 410
+              ? "This registration no longer exists, so it was removed. Enable alerts again on that device."
+              : status === 403 || status === 401
+                ? "The push service rejected our keys (VAPID keys changed?). Turn alerts off and on again."
+                : "The push service did not accept the message.",
+        });
+      }
+    }
+    const sent = devices.filter((d) => d.ok).length;
+    res.status(sent ? 200 : 502).json({
+      message: `Test notification sent to ${sent} of ${devices.length} device(s).`,
+      devices,
+    });
   } catch (error) {
-    console.error("Test push error:", error);
-    res.status(500).json({ error: "Failed to send test notification.", details: error.message });
+    console.error("Test push error:", error.message);
+    res.status(500).json({ error: "Failed to send test notification." });
   }
 });
 
@@ -848,8 +883,8 @@ let stopping = false;
   const force = setTimeout(() => process.exit(1), 25000);
   force.unref();
   trainingRouter.stopScheduledTask?.();
-  stopAiWorker();
-  const modelSync = require("./modelSync").createModelSync();                     // <-- TAMBAH SINI
+  stopAiWorker();                       // <-- TAMBAH SINI
+  modelSync.stop();
   const closed = new Promise((resolve) =>
     server ? server.close(resolve) : resolve(),
   );
@@ -878,7 +913,7 @@ async function start() {
 )) {
   pushWorker.start();
   modelSync.start();
-startAiWorker();
+  startAiWorker();
 }
 });
     for (const signal of ["SIGINT", "SIGTERM"])
