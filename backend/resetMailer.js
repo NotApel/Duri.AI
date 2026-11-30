@@ -18,6 +18,62 @@ function disabled(reason) {
     console.warn(`[resetMailer] Password reset email is OFF: ${reason}`);
   return null;
 }
+function resetMessage(origin, token) {
+  // A fragment keeps the credential out of frontend HTTP requests/access logs.
+  const url = new URL("/reset-password", origin);
+  url.hash = new URLSearchParams({ token }).toString();
+  return {
+    subject: "Reset your Duri.AI password",
+    text: `A password reset was requested for your Duri.AI account.\n\nOpen this link to choose a new password:\n${url.href}\n\nThe link expires in 15 minutes and can be used once. If you did not request it, ignore this email. Your password has not changed.`,
+  };
+}
+const BREVO = "https://api.brevo.com/v3";
+function createBrevoMailer(env, origin) {
+  const sender = parseSender(env.SMTP_FROM);
+  if (!sender)
+    return disabled(
+      'SMTP_FROM must be the Brevo-verified sender, e.g. "Duri.AI <name@gmail.com>".',
+    );
+  const headers = {
+    "api-key": env.BREVO_API_KEY,
+    "content-type": "application/json",
+    accept: "application/json",
+  };
+  const failure = (code) => Object.assign(new Error(code), { code });
+  const sendResetEmail = async function (to, token) {
+    const message = resetMessage(origin, token);
+    try {
+      const response = await fetch(`${BREVO}/smtp/email`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          sender: { email: sender.address, ...(sender.name ? { name: sender.name } : {}) },
+          to: [{ email: to }],
+          subject: message.subject,
+          textContent: message.text,
+        }),
+        signal: AbortSignal.timeout(10000),
+      });
+      if (!response.ok) throw failure(`BREVO_${response.status}`);
+    } catch (error) {
+      throw new ResetDeliveryError("Password reset email delivery failed.", {
+        cause: error.code ? error : failure(error.name === "TimeoutError" ? "ETIMEDOUT" : "BREVO_NETWORK"),
+      });
+    }
+  };
+  // Startup check: is the API key accepted?
+  sendResetEmail.verify = async () => {
+    const response = await fetch(`${BREVO}/account`, {
+      headers,
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!response.ok)
+      throw Object.assign(new Error("Brevo rejected the API key"), {
+        code: response.status === 401 ? "EAUTH" : `BREVO_${response.status}`,
+      });
+  };
+  return sendResetEmail;
+}
 function createResetMailer(env = process.env) {
   let origin;
   try {
@@ -38,6 +94,10 @@ function createResetMailer(env = process.env) {
   } catch {
     return disabled("FRONTEND_URL is missing or not a valid web address.");
   }
+  // Hosts such as Render's free plan block outgoing SMTP ports (the send then
+  // fails with ETIMEDOUT). With BREVO_API_KEY set, email goes over HTTPS
+  // through Brevo instead; SMTP_FROM must be a sender verified in Brevo.
+  if (env.BREVO_API_KEY) return createBrevoMailer(env, origin);
   const port = Number(env.SMTP_PORT || 587);
   if (!env.SMTP_HOST) return disabled("SMTP_HOST is empty.");
   if (!parseSender(env.SMTP_FROM))
@@ -69,15 +129,13 @@ function createResetMailer(env = process.env) {
     debug: false,
   });
   const sendResetEmail = async function (to, token) {
-    // A fragment keeps the credential out of frontend HTTP requests/access logs.
-    const url = new URL("/reset-password", origin);
-    url.hash = new URLSearchParams({ token }).toString();
+    const message = resetMessage(origin, token);
     try {
       const result = await transport.sendMail({
         from: parseSender(env.SMTP_FROM),
         to,
-        subject: "Reset your Duri.AI password",
-        text: `A password reset was requested for your Duri.AI account.\n\nOpen this link to choose a new password:\n${url.href}\n\nThe link expires in 15 minutes and can be used once. If you did not request it, ignore this email. Your password has not changed.`,
+        subject: message.subject,
+        text: message.text,
       });
       if (
         !result.accepted?.some(

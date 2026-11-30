@@ -19,6 +19,26 @@ function createPasswordRecovery(
   { sendResetEmail = createResetMailer() } = {},
 ) {
   const router = Router();
+  // Check the Gmail/SMTP login once at startup so the server log says
+  // straight away whether reset emails can be sent (and why not).
+  if (sendResetEmail?.verify && process.env.NODE_ENV !== "test")
+    sendResetEmail
+      .verify()
+      .then(() =>
+        console.info("[resetMailer] Email login OK. Password reset emails can be sent."),
+      )
+      .catch((error) =>
+        console.error(
+          "[resetMailer] Email login FAILED:",
+          error.code || "SMTP_ERROR",
+          error.responseCode || "",
+          error.code === "EAUTH"
+            ? "- the email service rejected the login (Gmail App Password, or BREVO_API_KEY)."
+            : ["ETIMEDOUT", "ECONNECTION", "ESOCKET", "ECONNREFUSED"].includes(error.code)
+              ? "- could not reach the mail server. If the host blocks SMTP (e.g. Render free plan), set BREVO_API_KEY to send over HTTPS."
+              : "",
+        ),
+      );
   const limiter = (limit) =>
     rateLimit({
       windowMs: 15 * 60 * 1000,
